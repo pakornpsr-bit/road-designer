@@ -1,0 +1,88 @@
+# StreetSection Designer — Shared Context (read this before editing)
+
+> This file is a living log, kept in the repo so **any** collaborator — human or AI agent (Claude, OpenBot, or anyone else) — can get up to speed without relying on a chat history that only one party can see. Update it in the same commit whenever you ship a version change: append a dated entry under §4, and fix §2/§3 if the architecture shifted.
+
+## 0. What this project is
+
+A single-file HTML/JS/SVG tool for designing Thai road & sidewalk cross-sections: draws the cross-section with clash/overlap checking, a plan view by chainage (กม./สถานี), BOQ pricing, and construction-drawing sheets. No backend, no build step — `index.html` is the whole app, served from this repo via GitHub Pages.
+
+Primary user: Pakorn — road construction/infrastructure work, interprets BOQ documents and construction drawings, prices against Ministry of Commerce rate lists. Must run smoothly on an iPad.
+
+## 1. ⚠️ Important operational note for whoever reads this
+
+**`index.html` on `main` is currently a minified + obfuscated build** (hex-named variables, string-array decoding — looks like the output of `javascript-obfuscator`), not the readable source. As of this writing there is **no separate readable source file committed to this repo** — only the obfuscated artifact that's actually served.
+
+This makes it hard for a second party (another AI agent, another human) to safely read or patch the code without a deobfuscation pass first, and it makes diffs between commits nearly unreadable.
+
+**Recommendation going forward**: commit the clean/readable source as its own file (e.g. `src/index.source.html`) in the same commit as the obfuscated `index.html` that gets served, so:
+- anyone can read and diff the real logic,
+- the obfuscated `index.html` is clearly a *build artifact* derived from `src/index.source.html`, not the thing to hand-edit.
+
+Until that's in place, treat `index.html` on `main` as a release target only — develop against whatever readable copy you have (your own working file, or a copy from the other collaborator), and only commit the obfuscated build when a version is ready to ship.
+
+## 2. Architecture (as last verified, V6.40.2 / commit `5b9beb2`)
+
+- **State**: global `state` object.
+  - `state.sections[]` — list of "typical cross-sections," each with its own chainage range (start/end กม.).
+  - `state.segments` — **live alias** to the active section's segments array (not independent data).
+  - Each segment = one cross-section element (sidewalk / traffic lane / median / etc.) with width, surface type, structural material layers, and boolean flags for which utilities it carries (tree, electric pole, pipe, pedestrian, bike, bus shelter, retaining wall, pedestrian overpass, …).
+- **Cross-section rendering** (`renderSection()`): `SCALE = 60` px/m, `BASE_Y = 640`. Coordinate helpers `xl`/`xr` (segment pixel bounds), `ySurf(m)`, `cp(pos) = calcPos(s, pos)`. Output built as three concatenated SVG string accumulators (surfaces / lines / symbols).
+- **Plan view**: separate primitive system — `planItems()`/`planPrims()`/`planItemsMulti()`/`planPrimsMulti()`. Items carry a shape key (`k`) plus STA-range and transverse-range fields; `planPrims()` must stay in sync with whatever shape `planItems()` emits (see §5 lesson).
+- **Clash detection**:
+  - `UG_CLASS` maps underground/foundation item kinds to classes: `U1` (main pipe/manhole), `U2` (conduits/handholes), `F` (foundations: pole/tree/sign), `WALL` (retaining wall), `OP` (pedestrian overpass pier).
+  - `ugItems(s)` / `ugClashes(s)` do pairwise overlap checks per class-exemption rules.
+  - `analyzeSeg(s)` returns a flags object (`treeClash`, `poleClash`, `personClash`, `bikeClash`, `overpassClash`, …) consumed by `collectChecks()` to build the on-screen warning list.
+- **BOQ**: quantity/price system per material + special lump-sum items (e.g. `OVERPASS_STAIR`/`OVERPASS_BEAM` counted per unit, not by length), grouped into categories.
+- **Construction sheets**: paginated sheet generator by paper size/scale — `S-xx` (cross-section), `P-xx` (plan), `L-xx` (longitudinal profile).
+- **i18n**: bidirectional dictionaries `I18N_TH_EN`/`I18N_EN_TH` (~491 entries as of V6.40.2) + `I18N_SHORT_OK` whitelist for short tokens + `i18nTranslate()` (exact match first, then longest-substring-first fallback) + a `MutationObserver` that auto-translates re-rendered content while in English mode.
+
+## 3. New tabs observed in current `main` (V6.41–V6.44) — **not yet verified against readable source**
+
+These were inferred from function/tab names in the obfuscated `origin/main` build (commit `dac120a`, 2026-12-05) — confirm against readable source before relying on details:
+
+- **Tab "③ ทางเข้าออก/ทางแยก" (`data-tab="access"`)** — driveway (ทางเข้าออก) and 3-way/4-way intersection (ทางแยก) support. Function prefix `ac*`:
+  - `acJunction`/`acJRaw`/`AC_LEGS` — junction geometry by leg count/type.
+  - `acNewDw` — create a new driveway entry (station, side, type, use, width, radius, flare, thickness, slope, ramp, lip, sand bed, rebar flag…) stored in `state.current.driveways[]` (array name inferred).
+  - `acDwObstacles` — clash/obstacle check for a driveway against existing segment utilities.
+  - `acCopyOpen/Close/Render/Apply/Info/Mat/Parts/Pick/Run/All` — a "copy this cross-section to other STA" tool (matches the commit message "คัดลอกหน้าตัดไป STA").
+  - `acParseSta` — parses `"กม.0+150"` / `"STA 0+150"` style station input into a numeric offset from `state.project.staStart`.
+- **Tab "④(เดิม⑤?) เชื่อมผังจริง" (`data-tab="layout"`)** — real-plan DXF link. Function prefix `lk*`:
+  - `lkParseDXF`/`lkBuildDXF`/`lkExportDXF` — import an alignment/plan DXF and export back out.
+  - `lkStations`/`lkBuildSegments` — derive station list and segment data from the imported DXF geometry.
+- **Tab visibility change**: unlike the V6.37–V6.40 public-variant rule (hide plan ②/profile ⑤, show only S-01 sheets), the current `main` build shows ①②④⑤ and the two new tabs; only **③ BOQ stays `display:none`**. The old 4-point private→public transformation (hide plan/profile tabs, external shelter image, S-01-only sheet filter) **no longer matches what's actually on `main`** — confirm the new intended public/private policy with whoever is driving this change before assuming old rules still apply.
+
+## 4. Version log
+
+> Append new entries here, newest at the bottom, every time a version ships to `main` — regardless of who/what shipped it.
+
+### V1–V6.13
+Foundational cross-section/plan/BOQ/DXF export; pavement-layer-ends-at-gutter convention; user-supplied DXF line art as symbols.
+
+### V6.24–V6.39
+Multi-section-by-chainage architecture; longitudinal profile tab; per-cross-section pipe/manhole runs with slope calc; detailed-to-scale manhole drawing; drag-to-reorder segments (table + on-screen); special paving strip; collaborative web companion (separate real-time artifact); curb-back trim fix; bus shelter image embed + scale fix; Thai/English i18n toggle. Public GitHub Pages deploys began at V6.37 (commit `fd2b969`), continued V6.38 (`8e6a7e9`), V6.39 (`87aa96a`).
+
+### V6.40 / V6.40.1 / V6.40.2 — commit `5b9beb2` (2026-11-15)
+Added pedestrian overpass (สะพานลอยคนเดินข้าม) element: stairs ascend lengthwise along STA (not across the road), schematic pier/wall cross-section view, simple ascent-direction symbol in the longitudinal profile, correct plan-view footprint orientation, auto connecting beam between two overpass segments in the same cross-section. V6.40.2 added: clash detection (overpass pier vs. underground utilities/pedestrian/bike/bus shelter, via new `UG_CLASS` value `'OP'`), a guard rail on the connecting beam (vertical balusters, 1.1 m tall, ≤0.15 m spacing), and recolored the whole overpass from wood-brown to concrete gray (`#8d99a6` fill / `#334155` stroke, matching the existing retaining-wall palette). Several latent i18n gaps were found and fixed as a side effect of the new clash class reaching previously-unreachable word combinations.
+
+Known limitations carried forward from this round: overpass construction-drawing/DXF sheets not yet done (cross-section/plan/BOQ only); stair step count/dimensions are schematic (source DXF `TEXT` entities used an undecodable old SHX font — only `DIMENSION` entity numbers were readable); two unrelated pre-existing i18n bugs left unfixed (MH Type A6J manhole label, tree-vs-pipe clash message).
+
+### V6.41 — not yet reviewed
+(No readable record yet — see §3/§5.)
+
+### V6.42 — commit `9e1b32e` (2026-12-04)
+Per commit message: added tab "เชื่อมผังจริง" (real-plan link: import/export plan DXF) and enabled all tabs on the web build (previously several were hidden in the public variant). **Not yet verified against readable source** — see §3.
+
+### V6.43 — not yet reviewed
+(No readable record yet — see §3/§5.)
+
+### V6.44 — commit `dac120a` (2026-12-05)
+Per commit message: "คัดลอกหน้าตัดไป STA" (copy a cross-section to another station), ทางเข้าออก (driveway), ทางแยก 3/4 แยก (3-way/4-way intersections). New tab "ทางเข้าออก/ทางแยก". **Not yet verified against readable source** — see §3.
+
+## 5. Lessons / pitfalls (apply these before changing shared systems)
+
+1. **i18n**: never add a short/generic dictionary entry without checking for substring collisions (e.g. a naive `"ชน":"Clash"` entry once collided with "ชนิด" = "type"). Prefer branching on `state.lang` directly at the specific render site for risky short words.
+2. **planItems() / planPrims() must stay in sync**: when a new plan-view element is added, both the item-computation function and the drawing function need matching shape assumptions (`xA`/`xB`/`yA`/`yB` etc.) — a mismatch here caused a real orientation bug for the overpass feature (V6.40 → fixed in V6.40.1).
+3. **Adding a new `UG_CLASS` value makes it clash-check against every non-exempt class automatically.** This is usually desired, but it can surface previously-unreachable i18n gaps (item names/connector words that were never exercised before) — check the sweep test after adding one.
+4. **Performance budget**: must stay smooth on an iPad. Avoid heavy dependencies; no 3D/WebGL unless specifically requested and tested on-device (a perspective/isometric SVG demo was prototyped separately and intentionally *not* merged into the main program yet — see artifact `https://claude.ai/artifact/V31QHu6ZDX6ekHyMyCf9w4`).
+5. **Test every change** with a Playwright script against both the clean and the obfuscated build before shipping, the way this project has done since V6.x.
+6. **Public GitHub Pages deploys**: originally gated behind an explicit ask from the user each time (never push without being told to). That gate's current status is unclear now that `main` is being updated directly by another collaborator (OpenBot) — confirm the current deployment policy before assuming either "always ask" or "ship freely" is still the rule.
