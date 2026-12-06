@@ -78,6 +78,18 @@ Per commit message: added tab "เชื่อมผังจริง" (real-pl
 ### V6.44 — commit `dac120a` (2026-12-05)
 Per commit message: "คัดลอกหน้าตัดไป STA" (copy a cross-section to another station), ทางเข้าออก (driveway), ทางแยก 3/4 แยก (3-way/4-way intersections). New tab "ทางเข้าออก/ทางแยก". **Not yet verified against readable source** — see §3.
 
+Reviewed the obfuscated `main.js`'s function names to confirm the tab layout: current main tabs are `section` (①), `plan` (②), `boq` (③, still `display:none` by default), `draw` (④), `layout` (⑦ เชื่อมผังจริง — DXF import/export, `lk*` functions), `profile` (⑤), `access` (⑧ ทางเข้าออก/ทางแยก — driveways + 3/4-way junctions + copy-cross-section-to-STA, `ac*` functions). Sidebar has 3 sub-tabs (`.stab[data-st]`): `1` โครงการ (project/global settings), `2` โครงสร้างหน้าตัด (segment list, default active), `3` รายละเอียด (selected segment's properties).
+
+### V6.44.1 — commit `0b558f2` (2026-12-05), by Claude
+Added a **simple/full mode UX gate** per the user's request (he wants a "general public" entry point that only shows cross-section work, and a code-gated "full" entry point that reveals everything — modeled on a portal page he showed, like DRMK Computing's icon grid). Explicitly confirmed with the user: this is **only to stop casual/accidental wandering into advanced tabs, not real access control** — so it's implemented as a small, deliberately separate, unobfuscated script block appended after the main obfuscated bundle (search `Simple/Full mode gate` in `index.html`), not merged into the obfuscated code:
+
+- Default ("simple") state: hides all main tabs except `section`, and hides sidebar sub-tab `1` (โครงการ), leaving `2`/`3` visible.
+- A 🔒 button in the header (`#ss-mode-btn`) prompts for a code (`SS_UNLOCK_CODE` constant, currently `'2567'` — change it directly in that script block, it's plain text on purpose); correct code flips a `localStorage` flag (`ss_fullmode`) and un-hides every tab, including the always-`display:none` BOQ tab and sub-tab `1`. Clicking again while unlocked re-locks after a confirm.
+- State persists across reloads via `localStorage` (per-browser, not synced between devices/users).
+- Verified with Playwright: default visibility, wrong-code rejection, correct-code unlock (all 7 tabs + all 3 sub-tabs visible), persistence across reload, and re-lock — all pass, no console errors.
+- **Not real security** — anyone with devtools can read `SS_UNLOCK_CODE` or flip the localStorage key directly. Fine for its stated purpose; do not extend this mechanism to gate anything that actually needs to stay private (pricing data, premium features, etc.) without a real auth backend.
+- This was built directly against this `main` branch (not the Claude-side `StreetSection V6.40.2.html` baseline), specifically because it only touches tab-button visibility and doesn't depend on understanding the rest of the obfuscated V6.41–V6.44 logic. The two files (Claude's last known-good V6.40.2 build, and this repo's `main`) are still functionally diverged beyond this patch — see §1.
+
 ## 5. Lessons / pitfalls (apply these before changing shared systems)
 
 1. **i18n**: never add a short/generic dictionary entry without checking for substring collisions (e.g. a naive `"ชน":"Clash"` entry once collided with "ชนิด" = "type"). Prefer branching on `state.lang` directly at the specific render site for risky short words.
