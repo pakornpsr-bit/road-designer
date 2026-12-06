@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.1</title>
+<title>Street Section Designer V6.45.2</title>
 <!--
-  Street Section Designer V6.45.1  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.2  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.1</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.2</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -841,6 +841,10 @@ function cogoRenderPanel(){
     });
     h += '</table>';
     h += '<p class="note">ความยาวรวม: ' + r.totalLength.toFixed(3) + ' ม. (คำนวณจากระยะจริงตามแนวเส้น รวมส่วนโค้ง)</p>';
+    h += '<div style="margin:8px 0;padding:8px;background:#fdf2e9;border-radius:6px">'
+      + '<button type="button" onclick="window.__cogoApplyToLayout()" style="font-weight:bold">ส่งเส้นนี้เข้าระบบเชื่อมผัง (แทนที่เส้น CL เดิม)</button>'
+      + '<p class="note" style="margin:4px 0 0">ตั้งเส้นที่คำนวณนี้เป็น layer ใหม่ชื่อ "COGO_CL" และกำหนด role แนวศูนย์กลางถนนให้ใช้งานทันที — <b>แต่ผังด้านบน ("ผังตามพิกัดจริง") จะยังไม่เปลี่ยนจนกว่าจะกดปุ่มสร้าง/แทนที่รูปตัดด้านบนอีกครั้ง</b> (คำเตือน: ปุ่มนั้นจะแทนที่รูปตัดทั้งหมดในโครงการ รวมข้อมูลรูปตัดตามยาว — บันทึกโครงการก่อนถ้ายังไม่ได้บันทึก)</p>'
+      + '</div>';
   }
 
   // Canal bridge list
@@ -962,6 +966,21 @@ window.__cogoCalc = function(){
     if (!cg.result) throw new Error('ข้อมูลจุด PI ไม่พอ');
   } catch(e){ alert('คำนวณไม่สำเร็จ: '+e.message); cg.result=null; }
   cogoRenderPanel();
+};
+window.__cogoApplyToLayout = function(){
+  const cg = cogoState();
+  if (!cg.result || !cg.result.points.length){ alert('กรุณากด "คำนวณ" ก่อน'); return; }
+  try {
+    if (typeof lkDXF === 'undefined' || typeof lkUI === 'undefined'){
+      alert('ไม่พบระบบเชื่อมผังในหน้านี้'); return;
+    }
+    if (!lkDXF) lkDXF = {};
+    lkDXF['COGO_CL'] = [{ type:'LWPOLYLINE', v: cg.result.points.map(p=>[p.e, p.n, 0]) }];
+    if (!lkUI.roles) lkUI.roles = {};
+    lkUI.roles['cl'] = 'COGO_CL';
+    if (typeof lkRender === 'function') lkRender();
+    alert('ตั้งเส้นที่คำนวณแล้วเป็น layer ใหม่ "COGO_CL" ในระบบเชื่อมผัง และกำหนด role แนวศูนย์กลางถนน (จำเป็น) ให้ใช้ layer นี้แล้ว\n\nหากต้องการให้ผัง/รูปตัดในโครงการใช้เส้นนี้จริง ให้เลื่อนขึ้นไปกดปุ่ม "สร้าง/แทนที่รูปตัด" ด้านบนอีกครั้ง\n(คำเตือน: ปุ่มนั้นจะแทนที่รูปตัดทั้งหมดในโครงการ รวมข้อมูลรูปตัดตามยาว — บันทึกโครงการก่อนถ้ายังไม่ได้บันทึก)');
+  } catch(e){ alert('ส่งค่าไม่สำเร็จ: ' + e.message); }
 };
 window.__cogoAddBridge = function(){
   state.canalBridges = state.canalBridges || [];
