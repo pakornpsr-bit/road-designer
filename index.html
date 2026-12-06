@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.6</title>
+<title>Street Section Designer V6.45.7</title>
 <!--
-  Street Section Designer V6.45.6  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.7  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.6</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.7</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -550,6 +550,36 @@ function projectToAxis(axis, e, n){
     }
   }
   return best ? { sta: best.sta, offset: best.offset } : null;
+}
+
+// projectToAxis's offset is measured against the axis's LOCAL, ROTATING tangent/normal at the
+// matched station — correct for comparing against the per-station widths already drawn in the
+// real plan view, but it means a perfectly STRAIGHT corrected line can render as visibly curved
+// (and a curved one as the wrong shape) whenever the original surveyed road itself bends, since
+// the reference direction keeps turning under it. The COGO line's engineering shape (straight, or
+// circular exactly per its radius) must render as that true shape, so its overlay instead uses one
+// SINGLE fixed (non-rotating) local frame — effectively an undistorted, true-to-scale rigid
+// rotation of real E/N onto the plan's own (station-like, offset-like) axes. cogoFixedFrame()
+// builds that frame once, anchored at a given station on the real axis (pass the station nearest
+// the alignment actually being edited — e.g. its first PI's own projected station — rather than
+// always the very start of the whole real road: over a long, significantly curving road, a frame
+// anchored far from where the user is working can point in a very different direction than the
+// road does there, and perpendicular offsets balloon as a result). worldToFixed/fixedToWorld
+// convert world E/N to/from it and are exact inverses of each other, so a PI dropped by a click
+// lands exactly under the cursor, and dragging tracks 1:1 — unlike projectToAxis's nearest-point
+// search, there is no ambiguity to invert.
+function cogoFixedFrame(axis, anchorSta){
+  const sta = (typeof anchorSta === 'number' && isFinite(anchorSta)) ? anchorSta : 0;
+  const origin = axis.pt(sta);
+  const fr0 = axis.frame(sta);
+  return { oe: origin[0], on: origin[1], ux: fr0.t[0], uy: fr0.t[1], nx: fr0.n[0], ny: fr0.n[1] };
+}
+function worldToFixed(fr, e, n){
+  const dx = e - fr.oe, dy = n - fr.on;
+  return { sta: dx*fr.ux + dy*fr.uy, offset: dx*fr.nx + dy*fr.ny };
+}
+function fixedToWorld(fr, sta, offset){
+  return [ fr.oe + sta*fr.ux + offset*fr.nx, fr.on + sta*fr.uy + offset*fr.ny ];
 }
 
 // ---------- COGO engine: PI list -> tangent/curve elements + dense CL ----------
@@ -1038,11 +1068,12 @@ function cogoRenderPlan(){
 // real-coordinate plan view ("ผังตามพิกัดจริง (หมุนให้แนวถนนวางนอน)" — the one already driven by
 // state.layout) instead of only this module's own separate preview panel above. That separate
 // panel plots real E/N, rotated/scaled to its own auto-fit view each time — a different frame
-// from the real plan view's own (sta, offset-from-axis) "unrolled" frame, so the two could never
-// be compared by eye. This function projects both lines into THAT SAME (sta, offset) frame
-// (via projectToAxis, against lkAxis(state.layout.cl) — the axis currently driving the real view)
-// and appends them straight into its <svg>, so they land in exactly the right place relative to
-// the existing original-plan/current-cross-section content already drawn there.
+// from the real plan view's own "unrolled" axis, so the two could never be compared by eye.
+// Uses cogoFixedFrame()'s single, non-rotating local frame (see its own comment) so a straight
+// corrected line always renders straight and a curved one renders as its true circular shape —
+// the real engineering shape the user actually needs to see — at the cost of this overlay's
+// station axis being only an approximation (a rigid-rotation projection, not true arc length) of
+// the real view's own per-station content for locations far along a strongly curving road.
 // Safe to call anytime (recompute, drag, DXF import, or after lkRender regenerates the view):
 // no-ops quietly if there's no real layout yet, and always clears its own previous overlay first
 // so repeated calls never stack duplicates.
@@ -1069,11 +1100,14 @@ function cogoInjectRealOverlay(){
     if (!state.layout || !Array.isArray(state.layout.cl) || state.layout.cl.length < 2) return;
     const cg = cogoState();
     const axis = lkAxis(state.layout.cl);
+    const anchorPt = cg.pis[0];
+    const anchorProj = anchorPt ? projectToAxis(axis, anchorPt.e, anchorPt.n) : null;
+    const fr = cogoFixedFrame(axis, anchorProj ? anchorProj.sta : 0);
     const rawPts = cg.rawSurveyPts || [];
     const corrPts = (cg.result && cg.result.points) ? cg.result.points : [];
     const NS = 'http://www.w3.org/2000/svg';
-    function addPolyline(pts, projectFn, stroke, dash, width){
-      const projected = pts.map(p => projectFn(axis, p.e !== undefined ? p.e : p[0], p.n !== undefined ? p.n : p[1])).filter(Boolean);
+    function addPolyline(pts, stroke, dash, width){
+      const projected = pts.map(p => worldToFixed(fr, p.e !== undefined ? p.e : p[0], p.n !== undefined ? p.n : p[1]));
       if (projected.length < 2) return;
       const el = document.createElementNS(NS, 'polyline');
       el.setAttribute('points', projected.map(q => q.sta + ',' + q.offset).join(' '));
@@ -1085,14 +1119,13 @@ function cogoInjectRealOverlay(){
       el.setAttribute('class', 'cogo-real-overlay');
       svg.appendChild(el);
     }
-    if (rawPts.length > 1) addPolyline(rawPts, projectToAxis, '#1565c0', '10 6', '1.4');
-    if (corrPts.length > 1) addPolyline(corrPts, projectToAxis, '#e65100', null, '1.6');
+    if (rawPts.length > 1) addPolyline(rawPts, '#1565c0', '10 6', '1.4');
+    if (corrPts.length > 1) addPolyline(corrPts, '#e65100', null, '1.6');
 
     // ---- click-to-add / drag-to-move PI points directly on the real plan ----
     if (cogoRealEditMode){
       cg.pis.forEach((p,i) => {
-        const proj = projectToAxis(axis, p.e, p.n);
-        if (!proj) return;
+        const proj = worldToFixed(fr, p.e, p.n);
         const label = i===0 ? 'START' : (i===cg.pis.length-1 ? 'END' : ('PI'+i));
         const c = document.createElementNS(NS, 'circle');
         c.setAttribute('cx', proj.sta); c.setAttribute('cy', proj.offset);
@@ -1120,12 +1153,12 @@ function cogoInjectRealOverlay(){
       svg.onpointerdown = function(ev){
         try {
           const local = svgLocalPoint(svg, ev);
-          const world = axis.off(local.x, local.y);
+          const world = fixedToWorld(fr, local.x, local.y);
           const e = Math.round(world[0]*1000)/1000, n = Math.round(world[1]*1000)/1000;
           let insertAt = cg.pis.length;
           for (let k=0; k<cg.pis.length; k++){
-            const kProj = projectToAxis(axis, cg.pis[k].e, cg.pis[k].n);
-            if (kProj && local.x < kProj.sta){ insertAt = k; break; }
+            const kSta = worldToFixed(fr, cg.pis[k].e, cg.pis[k].n).sta;
+            if (local.x < kSta){ insertAt = k; break; }
           }
           cg.pis.splice(insertAt, 0, { e, n, r: 0 });
           try { cg.result = cogoCompute(cg.pis, cg.staStart); } catch(err){ cg.result = null; }
@@ -1158,8 +1191,11 @@ function cogoRealPointerMove(ev){
     if (!svg || !state.layout || !Array.isArray(state.layout.cl)) return;
     const local = svgLocalPoint(svg, ev);
     const axis = lkAxis(state.layout.cl);
-    const world = axis.off(local.x, local.y);
     const cg = cogoState();
+    const anchorPt = cg.pis[0];
+    const anchorProj = anchorPt ? projectToAxis(axis, anchorPt.e, anchorPt.n) : null;
+    const fr = cogoFixedFrame(axis, anchorProj ? anchorProj.sta : 0);
+    const world = fixedToWorld(fr, local.x, local.y);
     if (!cg.pis[cogoRealDragIdx]) return;
     cg.pis[cogoRealDragIdx].e = Math.round(world[0]*1000)/1000;
     cg.pis[cogoRealDragIdx].n = Math.round(world[1]*1000)/1000;
