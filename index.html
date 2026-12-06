@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.4</title>
+<title>Street Section Designer V6.45.5</title>
 <!--
-  Street Section Designer V6.45.4  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.5  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.4</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.5</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -517,6 +517,40 @@ function fmtSta2(s){
   return sign + 'กม.' + km + '+' + m.toFixed(3).padStart(7,'0');
 }
 function ptAt(a,b,t){ return { e:a.e+(b.e-a.e)*t, n:a.n+(b.n-a.n)*t }; }
+
+// Projects an arbitrary world point (e,n) onto a polyline axis built by the real pipeline's
+// lkAxis(clVerts) (axis.P = [[e,n],...] vertices, axis.S = parallel cumulative-station array),
+// returning the station and SIGNED perpendicular offset relative to that axis — the exact same
+// (sta, offset) frame the real "ผังตามพิกัดจริง (หมุนให้แนวถนนวางนอน)" plan view already plots its
+// own content in (confirmed by reverse-checking state.layout.orig's rL/rR/cL/cR fields and the
+// rendered <text>/<line> elements' x/y: x = station in meters, y = signed lateral offset in meters,
+// positive = right of travel direction (ขวา), negative = left (ซ้าย), no further scale/rotation).
+// Standard nearest-point-on-polyline projection: tries every segment, keeps the closest.
+function projectToAxis(axis, e, n){
+  const P = axis.P, S = axis.S;
+  if (!P || P.length < 2) return null;
+  let best = null;
+  for (let i = 0; i < P.length - 1; i++){
+    const ax = P[i][0], ay = P[i][1], bx = P[i+1][0], by = P[i+1][1];
+    const dx = bx-ax, dy = by-ay;
+    const segLenSq = dx*dx + dy*dy;
+    if (segLenSq < 1e-9) continue;
+    let t = ((e-ax)*dx + (n-ay)*dy) / segLenSq;
+    t = Math.max(0, Math.min(1, t));
+    const px = ax + t*dx, py = ay + t*dy;
+    const ddx = e-px, ddy = n-py;
+    const distSq = ddx*ddx + ddy*ddy;
+    if (best === null || distSq < best.distSq){
+      const segLen = Math.sqrt(segLenSq);
+      const tx = dx/segLen, ty = dy/segLen;
+      const nx = ty, ny = -tx; // matches lkAxis's own frame().n convention (rotate tangent -90deg)
+      const offset = ddx*nx + ddy*ny;
+      const sta = S[i] + t*(S[i+1]-S[i]);
+      best = { distSq, sta, offset };
+    }
+  }
+  return best ? { sta: best.sta, offset: best.offset } : null;
+}
 
 // ---------- COGO engine: PI list -> tangent/curve elements + dense CL ----------
 // pis: [{e,n,r}], first/last r ignored (tangent endpoints)
@@ -985,6 +1019,64 @@ function cogoRenderPlan(){
       + '</div>';
   }
   host.innerHTML = svg + legend;
+  cogoInjectRealOverlay();
+}
+
+// Draws the raw surveyed CL and/or the COGO-corrected CL directly on top of the REAL
+// real-coordinate plan view ("ผังตามพิกัดจริง (หมุนให้แนวถนนวางนอน)" — the one already driven by
+// state.layout) instead of only this module's own separate preview panel above. That separate
+// panel plots real E/N, rotated/scaled to its own auto-fit view each time — a different frame
+// from the real plan view's own (sta, offset-from-axis) "unrolled" frame, so the two could never
+// be compared by eye. This function projects both lines into THAT SAME (sta, offset) frame
+// (via projectToAxis, against lkAxis(state.layout.cl) — the axis currently driving the real view)
+// and appends them straight into its <svg>, so they land in exactly the right place relative to
+// the existing original-plan/current-cross-section content already drawn there.
+// Safe to call anytime (recompute, drag, DXF import, or after lkRender regenerates the view):
+// no-ops quietly if there's no real layout yet, and always clears its own previous overlay first
+// so repeated calls never stack duplicates.
+function cogoInjectRealOverlay(){
+  try {
+    const svg = document.querySelector('#lk-body svg');
+    if (!svg) return;
+    // clear any overlay this function added on a previous call (lkRender wipes #lk-body wholesale
+    // on its own re-renders, but a COGO-only update — drag/recalc — does not, so do it ourselves)
+    svg.querySelectorAll('.cogo-real-overlay').forEach(el => el.remove());
+    const host = document.getElementById('lk-body');
+    const oldLegend = host && host.querySelector('#cogo-real-overlay-legend');
+    if (oldLegend) oldLegend.remove();
+    if (!state.layout || !Array.isArray(state.layout.cl) || state.layout.cl.length < 2) return;
+    const cg = cogoState();
+    const rawPts = cg.rawSurveyPts || [];
+    const corrPts = (cg.result && cg.result.points) ? cg.result.points : [];
+    if (rawPts.length < 2 && corrPts.length < 2) return; // nothing to overlay yet
+    const axis = lkAxis(state.layout.cl);
+    const NS = 'http://www.w3.org/2000/svg';
+    function addPolyline(pts, projectFn, stroke, dash, width){
+      const projected = pts.map(p => projectFn(axis, p.e !== undefined ? p.e : p[0], p.n !== undefined ? p.n : p[1])).filter(Boolean);
+      if (projected.length < 2) return;
+      const el = document.createElementNS(NS, 'polyline');
+      el.setAttribute('points', projected.map(q => q.sta + ',' + q.offset).join(' '));
+      el.setAttribute('fill', 'none');
+      el.setAttribute('stroke', stroke);
+      el.setAttribute('stroke-width', width);
+      if (dash) el.setAttribute('stroke-dasharray', dash);
+      el.setAttribute('opacity', '0.9');
+      el.setAttribute('class', 'cogo-real-overlay');
+      svg.appendChild(el);
+    }
+    if (rawPts.length > 1) addPolyline(rawPts, projectToAxis, '#1565c0', '10 6', '1.4');
+    if (corrPts.length > 1) addPolyline(corrPts, projectToAxis, '#e65100', null, '1.6');
+    if (host){
+      const legend = document.createElement('div');
+      legend.id = 'cogo-real-overlay-legend';
+      legend.style.cssText = 'font-size:11px;color:#444;margin:2px 0 10px';
+      let parts = '<b>ภาพรวมแนว COGO บนผังจริง:</b> ';
+      if (rawPts.length > 1) parts += '<span style="display:inline-block;width:18px;border-top:2px dashed #1565c0;vertical-align:middle;margin:0 4px 0 6px"></span>แนวจากการสำรวจเดิม';
+      if (corrPts.length > 1) parts += '<span style="display:inline-block;width:18px;border-top:2px solid #e65100;vertical-align:middle;margin:0 4px 0 10px"></span>แนวที่ปรับแก้ (COGO)';
+      legend.innerHTML = parts;
+      svg.insertAdjacentElement('afterend', legend);
+    }
+  } catch(e){ /* best-effort overlay; never break the real plan view */ }
 }
 
 // ---------- UI event handlers (exposed globally for inline onclick/onchange) ----------
@@ -1112,6 +1204,20 @@ function installPersistenceHooks(){
       };
       wrapped.__cogoWrapped = true;
       window.applyProjectData = wrapped;
+    }
+  } catch(e){}
+  try {
+    // lkRender rebuilds #lk-body (the real plan view) from scratch on every call — re-inject our
+    // overlay afterward so it survives role changes, "สร้าง/แทนที่รูปตัด", tab switches, etc.
+    if (typeof lkRender === 'function' && !lkRender.__cogoWrapped){
+      const _origLkRender = lkRender;
+      const wrapped = function(){
+        const ret = _origLkRender.apply(this, arguments);
+        try { cogoInjectRealOverlay(); } catch(e){}
+        return ret;
+      };
+      wrapped.__cogoWrapped = true;
+      window.lkRender = wrapped;
     }
   } catch(e){}
 }
