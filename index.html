@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.2</title>
+<title>Street Section Designer V6.45.3</title>
 <!--
-  Street Section Designer V6.45.2  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.3  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.2</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.3</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -793,7 +793,7 @@ function cogoRenderPanel(){
   if (!host) return;
   const cg = cogoState();
   let h = '<h3 style="margin:4px 0">แนวเส้น CL (COGO) — ปรับแก้เส้นสำรวจให้ถูกต้องตามหลักวิศวกรรมทาง</h3>';
-  h += '<p class="note">ป้อนจุด PI (พิกัด E,N) และรัศมีโค้งที่แต่ละจุดหักเลี้ยว ระบบจะคำนวณ Tangent/Curve (T, L, Mo, E, C) และสร้างแนวเส้น CL ที่ถูกต้องให้อัตโนมัติ — ใช้ได้แม้ไม่มีไฟล์ DXF นำเข้า</p>';
+  h += '<p class="note">ป้อนจุด PI (พิกัด E,N) และรัศมีโค้งที่แต่ละจุดหักเลี้ยว ระบบจะคำนวณ Tangent/Curve (T, L, Mo, E, C) และสร้างแนวเส้น CL ที่ถูกต้องให้อัตโนมัติ — ใช้ได้แม้ไม่มีไฟล์ DXF นำเข้า<br><b>ไม่ต้องรู้ค่าพิกัดก็ได้</b> — เลื่อนลงไปที่ "แผนผัง (Plan Preview)" ด้านล่าง แล้วลากจุดวงกลมสีฟ้า (PI/START/END) บนภาพเพื่อจัดตำแหน่งแนวเส้นด้วยตาได้โดยตรง ค่า E/N ในตารางจะปรับตามให้เอง</p>';
   h += '<div style="margin:6px 0;padding:8px;background:#f4f6f7;border-radius:6px">'
     + '<label style="cursor:pointer"><b>นำเข้าแนว CL จากไฟล์ DXF สำรวจ</b> (ค้นหา layer ชื่อมี centerline/CL แล้ววิเคราะห์หาจุด PI + รัศมีโค้งอัตโนมัติจากความโค้งจริงของข้อมูลสำรวจ) '
     + '<input type="file" accept=".dxf" style="margin-left:6px" onchange="window.__cogoImportDxf(this)"></label>'
@@ -805,8 +805,8 @@ function cogoRenderPanel(){
     const isEnd = (i===0 || i===cg.pis.length-1);
     h += '<tr>'
       + '<td style="padding:3px 6px;text-align:center">' + (i===0?'START':(i===cg.pis.length-1?'END':('PI'+i))) + '</td>'
-      + '<td style="padding:3px 6px"><input type="number" step="any" style="width:110px" value="'+p.e+'" onchange="window.__cogoSetPi('+i+',\'e\',this.value)"></td>'
-      + '<td style="padding:3px 6px"><input type="number" step="any" style="width:110px" value="'+p.n+'" onchange="window.__cogoSetPi('+i+',\'n\',this.value)"></td>'
+      + '<td style="padding:3px 6px"><input id="cogo-pi-e-'+i+'" type="number" step="any" style="width:110px" value="'+p.e+'" onchange="window.__cogoSetPi('+i+',\'e\',this.value)"></td>'
+      + '<td style="padding:3px 6px"><input id="cogo-pi-n-'+i+'" type="number" step="any" style="width:110px" value="'+p.n+'" onchange="window.__cogoSetPi('+i+',\'n\',this.value)"></td>'
       + '<td style="padding:3px 6px">' + (isEnd? '<span style="color:#999">—</span>' : '<input type="number" step="any" style="width:80px" value="'+(p.r||0)+'" onchange="window.__cogoSetPi('+i+',\'r\',this.value)">') + '</td>'
       + '<td style="padding:3px 6px"><button type="button" onclick="window.__cogoRemovePi('+i+')" title="ลบจุดนี้">✕</button></td>'
       + '</tr>';
@@ -872,35 +872,62 @@ function cogoRenderPanel(){
   cogoRenderPlan();
 }
 
+let cogoDragIdx = null;
+let cogoDragXform = null; // {ox, oy, scale, H} — inverse of the current plan view transform
 function cogoRenderPlan(){
   const host = document.getElementById('cogo-plan-svg');
   if (!host) return;
   const cg = cogoState();
-  if (!cg.result || !cg.result.points.length){ host.innerHTML = '<p class="note" style="padding:8px">ยังไม่ได้คำนวณแนวเส้น — กด "คำนวณ" ก่อน</p>'; return; }
-  const pts = cg.result.points;
-  const es = pts.map(p=>p.e), ns = pts.map(p=>p.n);
-  const minE=Math.min(...es), maxE=Math.max(...es), minN=Math.min(...ns), maxN=Math.max(...ns);
-  const pad = Math.max(10, (maxE-minE)*0.08, (maxN-minN)*0.08);
-  const W = 900, H = 500;
-  const spanE = (maxE-minE)+pad*2 || 1, spanN = (maxN-minN)+pad*2 || 1;
-  const scale = Math.min(W/spanE, H/spanN);
-  const ox = minE-pad, oy = minN-pad;
+  const pis = cg.pis;
+  // Bounding box: use the computed dense polyline when available, else the raw PI points,
+  // so PIs can be positioned/dragged into place even before the first "คำนวณ".
+  const boxPts = (cg.result && cg.result.points.length) ? cg.result.points : pis;
+  const es = boxPts.map(p=>p.e).concat(pis.map(p=>p.e));
+  const ns = boxPts.map(p=>p.n).concat(pis.map(p=>p.n));
+  const W = 900;
+  let ox, oy, scale, H;
+  if (cogoDragIdx !== null && cogoDragXform){
+    // mid-drag: keep the view transform frozen so the point tracks the cursor 1:1
+    // instead of fighting a fit-to-content rescale on every move
+    ({ ox, oy, scale, H } = cogoDragXform);
+  } else {
+    const minE=Math.min(...es), maxE=Math.max(...es), minN=Math.min(...ns), maxN=Math.max(...ns);
+    const pad = Math.max(10, (maxE-minE)*0.12, (maxN-minN)*0.12, 5);
+    H = 500;
+    const spanE = (maxE-minE)+pad*2 || 1, spanN = (maxN-minN)+pad*2 || 1;
+    scale = Math.min(W/spanE, H/spanN);
+    ox = minE-pad - (W/scale-spanE)/2; oy = minN-pad - (H/scale-spanN)/2;
+    cogoDragXform = { ox, oy, scale, H };
+  }
   function X(e){ return (e-ox)*scale; }
   function Y(n){ return H-(n-oy)*scale; } // flip so north is up
 
-  let svg = '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block">';
-  // CL polyline
-  svg += '<polyline points="'+pts.map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="none" stroke="#c0392b" stroke-width="2"/>';
-  // station ticks every 50m (approx, using nearest sampled point)
-  const tickEvery = 50;
-  let nextTick = Math.ceil(cg.result.staStart/tickEvery)*tickEvery;
-  for (const p of pts){
-    if (p.sta >= nextTick){
-      svg += '<circle cx="'+X(p.e)+'" cy="'+Y(p.n)+'" r="2.5" fill="#2c3e50"/>';
-      svg += '<text x="'+(X(p.e)+4)+'" y="'+(Y(p.n)-4)+'" font-size="9" fill="#2c3e50">'+fmtSta2(p.sta)+'</text>';
-      nextTick += tickEvery;
+  let svg = '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;touch-action:none" id="cogo-svg-el">';
+  if (cg.result && cg.result.points.length){
+    const pts = cg.result.points;
+    // CL polyline
+    svg += '<polyline points="'+pts.map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="none" stroke="#c0392b" stroke-width="2"/>';
+    // station ticks every 50m (approx, using nearest sampled point)
+    const tickEvery = 50;
+    let nextTick = Math.ceil(cg.result.staStart/tickEvery)*tickEvery;
+    for (const p of pts){
+      if (p.sta >= nextTick){
+        svg += '<circle cx="'+X(p.e)+'" cy="'+Y(p.n)+'" r="2.5" fill="#2c3e50"/>';
+        svg += '<text x="'+(X(p.e)+4)+'" y="'+(Y(p.n)-4)+'" font-size="9" fill="#2c3e50">'+fmtSta2(p.sta)+'</text>';
+        nextTick += tickEvery;
+      }
     }
+  } else {
+    // no computed curve yet — show straight PI-to-PI guide line so the shape is still visible
+    svg += '<polyline points="'+pis.map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="none" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.6"/>';
   }
+  // draggable PI handles — drag directly on the plan instead of typing E/N
+  pis.forEach((p,i)=>{
+    const label = i===0 ? 'START' : (i===pis.length-1 ? 'END' : ('PI'+i));
+    svg += '<circle cx="'+X(p.e)+'" cy="'+Y(p.n)+'" r="7" fill="#2980b9" fill-opacity="0.25" stroke="#2980b9" stroke-width="1.5" style="cursor:grab" '
+      + 'onpointerdown="window.__cogoStartDrag(event,'+i+')"/>';
+    svg += '<text x="'+(X(p.e))+'" y="'+(Y(p.n)-11)+'" font-size="9" fill="#1b4f72" text-anchor="middle" style="pointer-events:none">'+label+'</text>';
+  });
   // bridges
   (state.canalBridges||[]).forEach(b=>{
     const totalW = (+b.swL||0) + (+b.lanes||0)*(+b.laneWidth||0) + (+b.swR||0);
@@ -941,6 +968,41 @@ function cogoRenderPlan(){
 }
 
 // ---------- UI event handlers (exposed globally for inline onclick/onchange) ----------
+// ---------- drag-to-position PI points directly on the plan (no coordinate system required) ----------
+window.__cogoStartDrag = function(ev, idx){
+  ev.preventDefault();
+  cogoDragIdx = idx;
+  try { ev.target.setPointerCapture(ev.pointerId); } catch(e){}
+};
+function cogoPointerMove(ev){
+  if (cogoDragIdx === null || !cogoDragXform) return;
+  const svgEl = document.getElementById('cogo-svg-el');
+  if (!svgEl) return;
+  const rect = svgEl.getBoundingClientRect();
+  const scaleX = svgEl.viewBox.baseVal.width / rect.width;
+  const scaleY = svgEl.viewBox.baseVal.height / rect.height;
+  const x = (ev.clientX - rect.left) * scaleX;
+  const y = (ev.clientY - rect.top) * scaleY;
+  const xf = cogoDragXform;
+  const e = x/xf.scale + xf.ox;
+  const n = xf.oy + (xf.H - y)/xf.scale;
+  const cg = cogoState();
+  if (!cg.pis[cogoDragIdx]) return;
+  cg.pis[cogoDragIdx].e = Math.round(e*1000)/1000;
+  cg.pis[cogoDragIdx].n = Math.round(n*1000)/1000;
+  try { cg.result = cogoCompute(cg.pis, cg.staStart); } catch(err){ cg.result = null; }
+  cogoRenderPlan();
+  const eInput = document.getElementById('cogo-pi-e-'+cogoDragIdx);
+  const nInput = document.getElementById('cogo-pi-n-'+cogoDragIdx);
+  if (eInput) eInput.value = cg.pis[cogoDragIdx].e;
+  if (nInput) nInput.value = cg.pis[cogoDragIdx].n;
+}
+function cogoPointerUp(){
+  if (cogoDragIdx === null) return;
+  cogoDragIdx = null;
+  cogoRenderPanel(); // full refresh: report table, etc.
+}
+
 window.__cogoSetPi = function(i, key, val){
   const cg = cogoState();
   cg.pis[i][key] = parseFloat(val)||0;
@@ -1038,6 +1100,9 @@ function installPersistenceHooks(){
 function cogoInit(){
   installPersistenceHooks();
   cogoRenderPanel();
+  document.addEventListener('pointermove', cogoPointerMove);
+  document.addEventListener('pointerup', cogoPointerUp);
+  document.addEventListener('pointercancel', cogoPointerUp);
 }
 if (document.readyState === 'loading'){
   document.addEventListener('DOMContentLoaded', cogoInit);
