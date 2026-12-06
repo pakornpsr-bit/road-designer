@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.3</title>
+<title>Street Section Designer V6.45.4</title>
 <!--
-  Street Section Designer V6.45.3  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.4  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.3</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.4</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -770,8 +770,12 @@ window.__cogoImportDxf = function(fileInput){
       const cg = cogoState();
       cg.pis = pis.map(p => ({ e: Math.round(p.e*1000)/1000, n: Math.round(p.n*1000)/1000, r: p.r||0 }));
       cg.result = null;
+      // keep the raw surveyed trace permanently (survives apply/save/load) so it can always
+      // be shown as a dashed reference line next to whatever the COGO-corrected line becomes —
+      // the user explicitly wants the original survey line never to disappear.
+      cg.rawSurveyPts = clPts.map(p => ({ e: p.e, n: p.n }));
       cogoRenderPanel();
-      alert('นำเข้าแนว CL จากไฟล์ DXF แล้ว พบจุด PI โดยประมาณ ' + (cg.pis.length-2) + ' จุด (ไม่รวมจุดเริ่ม/จบ) — ตรวจสอบค่าพิกัด/รัศมีก่อนกด "คำนวณ" ค่ารัศมีเป็นค่าประมาณจากความโค้งของข้อมูลสำรวจจริง ควรยืนยัน/ปรับตามมาตรฐานที่ใช้ออกแบบ');
+      alert('นำเข้าแนว CL จากไฟล์ DXF แล้ว พบจุด PI โดยประมาณ ' + (cg.pis.length-2) + ' จุด (ไม่รวมจุดเริ่ม/จบ) — ตรวจสอบค่าพิกัด/รัศมีก่อนกด "คำนวณ" ค่ารัศมีเป็นค่าประมาณจากความโค้งของข้อมูลสำรวจจริง ควรยืนยัน/ปรับตามมาตรฐานที่ใช้ออกแบบ\n\nแนวจากการสำรวจดิบจะถูกเก็บไว้แสดงเป็นเส้นประอ้างอิงเสมอ แม้หลังจากยืนยันแนวใหม่แล้ว');
     } catch(e){ alert('อ่านไฟล์ DXF ไม่สำเร็จ: ' + e.message); }
     fileInput.value = '';
   };
@@ -882,8 +886,9 @@ function cogoRenderPlan(){
   // Bounding box: use the computed dense polyline when available, else the raw PI points,
   // so PIs can be positioned/dragged into place even before the first "คำนวณ".
   const boxPts = (cg.result && cg.result.points.length) ? cg.result.points : pis;
-  const es = boxPts.map(p=>p.e).concat(pis.map(p=>p.e));
-  const ns = boxPts.map(p=>p.n).concat(pis.map(p=>p.n));
+  const rawPts = cg.rawSurveyPts || [];
+  const es = boxPts.map(p=>p.e).concat(pis.map(p=>p.e)).concat(rawPts.map(p=>p.e));
+  const ns = boxPts.map(p=>p.n).concat(pis.map(p=>p.n)).concat(rawPts.map(p=>p.n));
   const W = 900;
   let ox, oy, scale, H;
   if (cogoDragIdx !== null && cogoDragXform){
@@ -903,6 +908,13 @@ function cogoRenderPlan(){
   function Y(n){ return H-(n-oy)*scale; } // flip so north is up
 
   let svg = '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;touch-action:none" id="cogo-svg-el">';
+  // original surveyed trace (if a DXF was ever imported) — drawn first/underneath, dashed gray,
+  // matching the "เส้นประเทา = ผังเดิม" convention from the real-coordinate plan view, so the
+  // user can see at a glance how much the corrected line deviates from the raw survey, and so the
+  // original reference is never lost even after the corrected CL is applied to the layout.
+  if (rawPts.length > 1){
+    svg += '<polyline points="'+rawPts.map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="none" stroke="#888" stroke-width="2" stroke-dasharray="8 5" opacity="0.85"/>';
+  }
   if (cg.result && cg.result.points.length){
     const pts = cg.result.points;
     // CL polyline
@@ -964,7 +976,15 @@ function cogoRenderPlan(){
     if (mid) svg += '<text x="'+X(mid.e)+'" y="'+(Y(mid.n)-half*scale-6)+'" font-size="10" fill="#1b4f72" text-anchor="middle">สะพานข้ามคลอง ('+b.length+'ม.)</text>';
   });
   svg += '</svg>';
-  host.innerHTML = svg;
+  let legend = '';
+  if (rawPts.length > 1){
+    legend = '<div style="font-size:11px;color:#555;margin-top:4px">'
+      + '<span style="display:inline-block;width:18px;border-top:2px dashed #888;vertical-align:middle;margin-right:4px"></span>เส้นประเทา = แนวจากการสำรวจเดิม'
+      + '&nbsp;&nbsp;&nbsp;'
+      + '<span style="display:inline-block;width:18px;border-top:2px solid #c0392b;vertical-align:middle;margin-right:4px"></span>เส้นสี = แนวที่ปรับแก้ (COGO)'
+      + '</div>';
+  }
+  host.innerHTML = svg + legend;
 }
 
 // ---------- UI event handlers (exposed globally for inline onclick/onchange) ----------
