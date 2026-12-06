@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.44.1</title>
+<title>Street Section Designer V6.45</title>
 <!--
-  Street Section Designer V6.44.1  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.44.1</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -344,7 +344,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
     <div id="sheets"></div>
   </div></div>
 
-  <div id="view-layout" class="view"><div class="scroll" id="lk-body" style="padding:12px"></div></div>
+  <div id="view-layout" class="view"><div class="scroll" id="lk-body" style="padding:12px"></div><div class="scroll" id="cogo-body" style="padding:12px;border-top:3px solid #2c3e50;margin-top:10px"></div></div>
  <div id="view-access" class="view"><div class="scroll" id="ac-body" style="padding:12px"></div></div>
  <div id="view-profile" class="view"><div class="scroll">
     <div class="prop-section" style="max-width:1100px;margin:0 auto 10px">
@@ -470,5 +470,410 @@ table.boq input{padding:3px 5px;font-size:12.5px}
   else apply();
 })();
 </script>
+<!-- ========================================================================
+     COGO CL Correction + Canal Bridge Symbol (V6.45)
+     Added as a separate, plain (non-obfuscated) module appended to the
+     existing "เชื่อมผังจริง" tab. Does NOT read or modify lkDXF / lkUI /
+     the obfuscated lk* pipeline. Persists via state.cogoCL / state.canalBridges,
+     carried through save/load by wrapping the existing download()/applyProjectData()
+     global functions (see CONTEXT.md §COGO for details).
+     ======================================================================== -->
+<script>
+(function(){
+'use strict';
+
+// ---------- small geometry helpers ----------
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+function dist(a,b){ return Math.hypot(b.e-a.e, b.n-a.n); }
+function azimuthDeg(a,b){ // degrees clockwise from North, 0-360
+  let az = Math.atan2(b.e-a.e, b.n-a.n) * R2D;
+  if (az < 0) az += 360;
+  return az;
+}
+function norm360(d){ d = d % 360; if (d < 0) d += 360; return d; }
+function toDMS(deg){
+  const sign = deg < 0 ? '-' : '';
+  deg = Math.abs(deg);
+  const d = Math.floor(deg);
+  const mFull = (deg-d)*60;
+  const m = Math.floor(mFull);
+  const s = (mFull-m)*60;
+  return sign + d + "° " + m + "' " + s.toFixed(2) + '"';
+}
+function azToQuadrant(az){
+  az = norm360(az);
+  let ns, ew, ang;
+  if (az <= 90){ ns='N'; ew='E'; ang=az; }
+  else if (az <= 180){ ns='S'; ew='E'; ang=180-az; }
+  else if (az <= 270){ ns='S'; ew='W'; ang=az-180; }
+  else { ns='N'; ew='W'; ang=360-az; }
+  return ns + toDMS(ang) + ew;
+}
+function fmtSta2(s){
+  const sign = s<0?'-':'';
+  s = Math.abs(s);
+  const km = Math.floor(s/100);
+  const m = s - km*100;
+  return sign + 'กม.' + km + '+' + m.toFixed(3).padStart(7,'0');
+}
+function ptAt(a,b,t){ return { e:a.e+(b.e-a.e)*t, n:a.n+(b.n-a.n)*t }; }
+
+// ---------- COGO engine: PI list -> tangent/curve elements + dense CL ----------
+// pis: [{e,n,r}], first/last r ignored (tangent endpoints)
+function cogoCompute(pis, staStart){
+  staStart = staStart || 0;
+  if (!pis || pis.length < 2) return null;
+  const n = pis.length;
+  // 1) compute PC/PT for every interior PI (simple PI method)
+  const nodes = pis.map((p,i)=>({ e:p.e, n:p.n, r: (i>0 && i<n-1) ? (+p.r||0) : 0 }));
+  const elems = []; // {type:'L'|'C', ...}
+  const curves = []; // per interior PI: {pc,pt,center,delta,R,T,L,Mo,E,C,azIn,azOut,turn}
+  for (let i=1;i<n-1;i++){
+    const prev = nodes[i-1], cur = nodes[i], next = nodes[i+1];
+    const R = cur.r;
+    const azIn = azimuthDeg(prev,cur);
+    const azOut = azimuthDeg(cur,next);
+    let delta = azOut - azIn;
+    while (delta > 180) delta -= 360;
+    while (delta <= -180) delta += 360;
+    if (!R || Math.abs(delta) < 1e-6){
+      curves.push(null); continue;
+    }
+    const absD = Math.abs(delta)*D2R;
+    const T = R*Math.tan(absD/2);
+    const L = R*absD;
+    const Mo = R*(1-Math.cos(absD/2));
+    const E = R*(1/Math.cos(absD/2)-1);
+    const C = 2*R*Math.sin(absD/2);
+    // PC: back along incoming tangent by T from PI
+    const dIn = dist(prev,cur)||1;
+    const uIn = { e:(cur.e-prev.e)/dIn, n:(cur.n-prev.n)/dIn };
+    const pc = { e: cur.e - uIn.e*T, n: cur.n - uIn.n*T };
+    const dOut = dist(cur,next)||1;
+    const uOut = { e:(next.e-cur.e)/dOut, n:(next.n-cur.n)/dOut };
+    const pt = { e: cur.e + uOut.e*T, n: cur.n + uOut.n*T };
+    // center: perpendicular from PI, offset R/cos(absD/2), toward turn side
+    const turn = delta > 0 ? 1 : -1; // +1 = turning right (clockwise), -1 = left
+    // perpendicular to incoming tangent, rotated toward turn direction
+    const perp = turn > 0 ? { e: uIn.n, n: -uIn.e } : { e: -uIn.n, n: uIn.e };
+    const distToCenter = R/Math.cos(absD/2);
+    const center = { e: cur.e + perp.e*distToCenter, n: cur.n + perp.n*distToCenter };
+    curves.push({ pi:cur, pc, pt, center, delta, R, T, L, Mo, E, C, azIn, azOut, turn });
+  }
+  // 2) build tangent+curve chain of points with chainage, plus element list for report
+  const pts = []; // {e,n,sta}
+  let sta = staStart;
+  let cursor = { e: nodes[0].e, n: nodes[0].n };
+  pts.push({ e:cursor.e, n:cursor.n, sta });
+  const STEP = 2; // densify every ~2 m
+  for (let i=1;i<n-1;i++){
+    const cv = curves[i-1];
+    const targetEnd = cv ? cv.pc : nodes[i];
+    // straight run from cursor to targetEnd
+    const segLen = dist(cursor, targetEnd);
+    if (segLen > 1e-6){
+      const steps = Math.max(1, Math.ceil(segLen/STEP));
+      for (let s=1;s<=steps;s++){
+        const t = s/steps;
+        const p = ptAt(cursor, targetEnd, t);
+        sta += segLen/steps;
+        pts.push({ e:p.e, n:p.n, sta });
+      }
+      elems.push({ type:'L', from: fmtSta2(sta-segLen), to: fmtSta2(sta), p1: {e:cursor.e,n:cursor.n}, p2: {e:targetEnd.e,n:targetEnd.n}, length: segLen, az: azimuthDeg(cursor,targetEnd) });
+    }
+    cursor = targetEnd;
+    if (cv){
+      // arc from pc to pt around center, sweeping |delta| in direction 'turn'
+      const stepsArc = Math.max(2, Math.ceil(cv.L/STEP));
+      const startAng = Math.atan2(cv.pc.e-cv.center.e, cv.pc.n-cv.center.n); // angle from center, azimuth-style
+      const sweep = cv.delta*D2R; // signed
+      const staPC = sta;
+      for (let s=1;s<=stepsArc;s++){
+        const t = s/stepsArc;
+        const ang = startAng + sweep*t;
+        const p = { e: cv.center.e + cv.R*Math.sin(ang), n: cv.center.n + cv.R*Math.cos(ang) };
+        sta = staPC + cv.L*t;
+        pts.push({ e:p.e, n:p.n, sta });
+      }
+      elems.push({ type:'C', from: fmtSta2(staPC), mid: fmtSta2(staPC+cv.T), to: fmtSta2(sta), pc: cv.pc, pi: cv.pi, pt: cv.pt, R: cv.R, L: cv.L, delta: cv.delta, T: cv.T, Mo: cv.Mo, E: cv.E, C: cv.C, azIn: cv.azIn, azOut: cv.azOut });
+      cursor = cv.pt;
+    }
+  }
+  // final straight to last PI
+  const lastSeg = dist(cursor, nodes[n-1]);
+  if (lastSeg > 1e-6){
+    const steps = Math.max(1, Math.ceil(lastSeg/STEP));
+    for (let s=1;s<=steps;s++){
+      const t = s/steps;
+      const p = ptAt(cursor, nodes[n-1], t);
+      sta += lastSeg/steps;
+      pts.push({ e:p.e, n:p.n, sta });
+    }
+    elems.push({ type:'L', from: fmtSta2(sta-lastSeg), to: fmtSta2(sta), p1:{e:cursor.e,n:cursor.n}, p2:{e:nodes[n-1].e,n:nodes[n-1].n}, length: lastSeg, az: azimuthDeg(cursor,nodes[n-1]) });
+  }
+  return { points: pts, elements: elems, totalLength: sta-staStart, staStart };
+}
+
+function cogoPointAtSta(result, sta){
+  if (!result || !result.points.length) return null;
+  const pts = result.points;
+  if (sta <= pts[0].sta) return { e:pts[0].e, n:pts[0].n, heading: azimuthDeg(pts[0],pts[1]||pts[0]) };
+  for (let i=1;i<pts.length;i++){
+    if (sta <= pts[i].sta){
+      const a = pts[i-1], b = pts[i];
+      const span = b.sta-a.sta || 1;
+      const t = (sta-a.sta)/span;
+      return { e:a.e+(b.e-a.e)*t, n:a.n+(b.n-a.n)*t, heading: azimuthDeg(a,b) };
+    }
+  }
+  const last = pts[pts.length-1], prev = pts[pts.length-2]||last;
+  return { e:last.e, n:last.n, heading: azimuthDeg(prev,last) };
+}
+
+// ---------- state helpers ----------
+function cogoState(){
+  if (!state.cogoCL) state.cogoCL = { pis: [ {e:0,n:0,r:0}, {e:100,n:100,r:30}, {e:200,n:200,r:0} ], staStart: 0, result: null };
+  if (!state.canalBridges) state.canalBridges = [];
+  return state.cogoCL;
+}
+
+// ---------- rendering ----------
+function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function cogoRenderPanel(){
+  const host = document.getElementById('cogo-body');
+  if (!host) return;
+  const cg = cogoState();
+  let h = '<h3 style="margin:4px 0">แนวเส้น CL (COGO) — ปรับแก้เส้นสำรวจให้ถูกต้องตามหลักวิศวกรรมทาง</h3>';
+  h += '<p class="note">ป้อนจุด PI (พิกัด E,N) และรัศมีโค้งที่แต่ละจุดหักเลี้ยว ระบบจะคำนวณ Tangent/Curve (T, L, Mo, E, C) และสร้างแนวเส้น CL ที่ถูกต้องให้อัตโนมัติ — ใช้ได้แม้ไม่มีไฟล์ DXF นำเข้า</p>';
+  h += '<table class="lk-pi-table" style="border-collapse:collapse;font-size:.85rem">';
+  h += '<tr style="background:#eef2f5"><th style="padding:3px 6px">#</th><th style="padding:3px 6px">E (Easting)</th><th style="padding:3px 6px">N (Northing)</th><th style="padding:3px 6px">รัศมี R (ม.)</th><th style="padding:3px 6px"></th></tr>';
+  cg.pis.forEach((p,i)=>{
+    const isEnd = (i===0 || i===cg.pis.length-1);
+    h += '<tr>'
+      + '<td style="padding:3px 6px;text-align:center">' + (i===0?'START':(i===cg.pis.length-1?'END':('PI'+i))) + '</td>'
+      + '<td style="padding:3px 6px"><input type="number" step="any" style="width:110px" value="'+p.e+'" onchange="window.__cogoSetPi('+i+',\'e\',this.value)"></td>'
+      + '<td style="padding:3px 6px"><input type="number" step="any" style="width:110px" value="'+p.n+'" onchange="window.__cogoSetPi('+i+',\'n\',this.value)"></td>'
+      + '<td style="padding:3px 6px">' + (isEnd? '<span style="color:#999">—</span>' : '<input type="number" step="any" style="width:80px" value="'+(p.r||0)+'" onchange="window.__cogoSetPi('+i+',\'r\',this.value)">') + '</td>'
+      + '<td style="padding:3px 6px"><button type="button" onclick="window.__cogoRemovePi('+i+')" title="ลบจุดนี้">✕</button></td>'
+      + '</tr>';
+  });
+  h += '</table>';
+  h += '<div style="margin:8px 0">'
+    + '<button type="button" onclick="window.__cogoAddPi()">+ เพิ่มจุด PI</button> '
+    + 'กม.เริ่มต้น <input type="number" step="any" style="width:90px" value="'+cg.staStart+'" onchange="window.__cogoSetStaStart(this.value)"> '
+    + '<button type="button" onclick="window.__cogoCalc()" style="font-weight:bold">คำนวณ</button>'
+    + '</div>';
+
+  if (cg.result){
+    const r = cg.result;
+    h += '<h4>ตารางแสดงค่าพิกัด (รูปแบบอ้างอิง ผ.1977)</h4>';
+    h += '<table style="border-collapse:collapse;font-size:.78rem;width:100%"><tr style="background:#eef2f5">'
+      + '<th style="padding:3px 6px">ช่วง</th><th>กม. (Chainage)</th><th>พิกัด (E,N)</th><th>ระยะ (ม.)</th><th>รัศมี R</th><th>ทิศทาง/Azimuth</th><th>ค่าโค้ง (Δ,T,Mo,E,C)</th></tr>';
+    r.elements.forEach((el,i)=>{
+      if (el.type==='L'){
+        h += '<tr><td style="padding:3px 6px">L'+(i+1)+'</td>'
+          + '<td>'+esc2(el.from)+' – '+esc2(el.to)+'</td>'
+          + '<td>('+el.p1.e.toFixed(3)+', '+el.p1.n.toFixed(3)+') → ('+el.p2.e.toFixed(3)+', '+el.p2.n.toFixed(3)+')</td>'
+          + '<td>'+el.length.toFixed(3)+'</td><td>Line</td>'
+          + '<td>'+azToQuadrant(el.az)+' ('+el.az.toFixed(4)+'°)</td><td>–</td></tr>';
+      } else {
+        h += '<tr><td style="padding:3px 6px">C'+(i+1)+'</td>'
+          + '<td>PC '+esc2(el.from)+' / PI '+esc2(el.mid)+' / PT '+esc2(el.to)+'</td>'
+          + '<td>PC('+el.pc.e.toFixed(3)+','+el.pc.n.toFixed(3)+') PT('+el.pt.e.toFixed(3)+','+el.pt.n.toFixed(3)+')</td>'
+          + '<td>'+el.L.toFixed(3)+'</td><td>'+el.R.toFixed(3)+'</td>'
+          + '<td>เข้า '+azToQuadrant(el.azIn)+' / ออก '+azToQuadrant(el.azOut)+'</td>'
+          + '<td>Δ='+Math.abs(el.delta).toFixed(4)+'° T='+el.T.toFixed(3)+' Mo='+el.Mo.toFixed(3)+' E='+el.E.toFixed(3)+' C='+el.C.toFixed(3)+'</td></tr>';
+      }
+    });
+    h += '</table>';
+    h += '<p class="note">ความยาวรวม: ' + r.totalLength.toFixed(3) + ' ม. (คำนวณจากระยะจริงตามแนวเส้น รวมส่วนโค้ง)</p>';
+  }
+
+  // Canal bridge list
+  h += '<h3 style="margin-top:18px">สัญลักษณ์สะพานข้ามคลองในผัง</h3>';
+  h += '<table style="border-collapse:collapse;font-size:.85rem">';
+  h += '<tr style="background:#eef2f5"><th style="padding:3px 6px">กม. เริ่มสะพาน</th><th>ความยาว (ม.)</th><th>จำนวนช่องจราจร</th><th>กว้าง/ช่อง (ม.)</th><th>ทางเท้าซ้าย (ม.)</th><th>ทางเท้าขวา (ม.)</th><th></th></tr>';
+  (state.canalBridges||[]).forEach((b,i)=>{
+    h += '<tr>'
+      + '<td><input type="number" step="any" style="width:90px" value="'+b.sta+'" onchange="window.__cogoSetBridge('+i+',\'sta\',this.value)"></td>'
+      + '<td><input type="number" step="any" style="width:80px" value="'+b.length+'" onchange="window.__cogoSetBridge('+i+',\'length\',this.value)"></td>'
+      + '<td><input type="number" style="width:60px" value="'+b.lanes+'" onchange="window.__cogoSetBridge('+i+',\'lanes\',this.value)"></td>'
+      + '<td><input type="number" step="any" style="width:70px" value="'+b.laneWidth+'" onchange="window.__cogoSetBridge('+i+',\'laneWidth\',this.value)"></td>'
+      + '<td><input type="number" step="any" style="width:70px" value="'+b.swL+'" onchange="window.__cogoSetBridge('+i+',\'swL\',this.value)"></td>'
+      + '<td><input type="number" step="any" style="width:70px" value="'+b.swR+'" onchange="window.__cogoSetBridge('+i+',\'swR\',this.value)"></td>'
+      + '<td><button type="button" onclick="window.__cogoRemoveBridge('+i+')">✕</button></td>'
+      + '</tr>';
+  });
+  h += '</table>';
+  h += '<div style="margin:8px 0"><button type="button" onclick="window.__cogoAddBridge()">+ เพิ่มสะพานข้ามคลอง</button></div>';
+
+  h += '<h3 style="margin-top:18px">แผนผัง (Plan Preview)</h3>';
+  h += '<div id="cogo-plan-svg" style="border:1px solid #ccc;background:#fff;overflow:auto"></div>';
+
+  host.innerHTML = h;
+  cogoRenderPlan();
+}
+
+function cogoRenderPlan(){
+  const host = document.getElementById('cogo-plan-svg');
+  if (!host) return;
+  const cg = cogoState();
+  if (!cg.result || !cg.result.points.length){ host.innerHTML = '<p class="note" style="padding:8px">ยังไม่ได้คำนวณแนวเส้น — กด "คำนวณ" ก่อน</p>'; return; }
+  const pts = cg.result.points;
+  const es = pts.map(p=>p.e), ns = pts.map(p=>p.n);
+  const minE=Math.min(...es), maxE=Math.max(...es), minN=Math.min(...ns), maxN=Math.max(...ns);
+  const pad = Math.max(10, (maxE-minE)*0.08, (maxN-minN)*0.08);
+  const W = 900, H = 500;
+  const spanE = (maxE-minE)+pad*2 || 1, spanN = (maxN-minN)+pad*2 || 1;
+  const scale = Math.min(W/spanE, H/spanN);
+  const ox = minE-pad, oy = minN-pad;
+  function X(e){ return (e-ox)*scale; }
+  function Y(n){ return H-(n-oy)*scale; } // flip so north is up
+
+  let svg = '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block">';
+  // CL polyline
+  svg += '<polyline points="'+pts.map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="none" stroke="#c0392b" stroke-width="2"/>';
+  // station ticks every 50m (approx, using nearest sampled point)
+  const tickEvery = 50;
+  let nextTick = Math.ceil(cg.result.staStart/tickEvery)*tickEvery;
+  for (const p of pts){
+    if (p.sta >= nextTick){
+      svg += '<circle cx="'+X(p.e)+'" cy="'+Y(p.n)+'" r="2.5" fill="#2c3e50"/>';
+      svg += '<text x="'+(X(p.e)+4)+'" y="'+(Y(p.n)-4)+'" font-size="9" fill="#2c3e50">'+fmtSta2(p.sta)+'</text>';
+      nextTick += tickEvery;
+    }
+  }
+  // bridges
+  (state.canalBridges||[]).forEach(b=>{
+    const totalW = (+b.swL||0) + (+b.lanes||0)*(+b.laneWidth||0) + (+b.swR||0);
+    const half = totalW/2;
+    const c0 = cogoPointAtSta(cg.result, +b.sta);
+    const c1 = cogoPointAtSta(cg.result, +b.sta + (+b.length||0));
+    if (!c0 || !c1) return;
+    const hdgRad = ((c0.heading+c1.heading)/2) * D2R;
+    const dirE = Math.sin(hdgRad), dirN = Math.cos(hdgRad);
+    const perpE = dirN, perpN = -dirE; // perpendicular (to the right of travel)
+    function sidePt(c, offset){ return { e: c.e + perpE*offset, n: c.n + perpN*offset }; }
+    const corners = [
+      sidePt(c0,-half), sidePt(c1,-half), sidePt(c1,half), sidePt(c0,half)
+    ];
+    svg += '<polygon points="'+corners.map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="#d6eaf8" stroke="#2874a6" stroke-width="1.5"/>';
+    // lane dividers
+    const lanes = +b.lanes||0, lw=+b.laneWidth||0, swL=+b.swL||0;
+    for (let k=1;k<lanes;k++){
+      const off = -half + swL + lw*k;
+      const a = sidePt(c0,off), bb = sidePt(c1,off);
+      svg += '<line x1="'+X(a.e)+'" y1="'+Y(a.n)+'" x2="'+X(bb.e)+'" y2="'+Y(bb.n)+'" stroke="#7f8c8d" stroke-dasharray="4 3" stroke-width="1"/>';
+    }
+    // sidewalk strips (shaded)
+    if (swL>0){
+      const a0=sidePt(c0,-half), a1=sidePt(c1,-half), a2=sidePt(c1,-half+swL), a3=sidePt(c0,-half+swL);
+      svg += '<polygon points="'+[a0,a1,a2,a3].map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="#f9e79f" stroke="none" opacity="0.7"/>';
+    }
+    const swR = +b.swR||0;
+    if (swR>0){
+      const a0=sidePt(c0,half-swR), a1=sidePt(c1,half-swR), a2=sidePt(c1,half), a3=sidePt(c0,half);
+      svg += '<polygon points="'+[a0,a1,a2,a3].map(p=>X(p.e)+','+Y(p.n)).join(' ')+'" fill="#f9e79f" stroke="none" opacity="0.7"/>';
+    }
+    const mid = cogoPointAtSta(cg.result, +b.sta + (+b.length||0)/2);
+    if (mid) svg += '<text x="'+X(mid.e)+'" y="'+(Y(mid.n)-half*scale-6)+'" font-size="10" fill="#1b4f72" text-anchor="middle">สะพานข้ามคลอง ('+b.length+'ม.)</text>';
+  });
+  svg += '</svg>';
+  host.innerHTML = svg;
+}
+
+// ---------- UI event handlers (exposed globally for inline onclick/onchange) ----------
+window.__cogoSetPi = function(i, key, val){
+  const cg = cogoState();
+  cg.pis[i][key] = parseFloat(val)||0;
+};
+window.__cogoAddPi = function(){
+  const cg = cogoState();
+  const n = cg.pis.length;
+  const last = cg.pis[n-1];
+  cg.pis.splice(n-1, 0, { e: last.e+50, n: last.n+50, r: 30 });
+  cogoRenderPanel();
+};
+window.__cogoRemovePi = function(i){
+  const cg = cogoState();
+  if (cg.pis.length <= 2) { alert('ต้องมีอย่างน้อย 2 จุด (เริ่มต้น-สิ้นสุด)'); return; }
+  cg.pis.splice(i,1);
+  cogoRenderPanel();
+};
+window.__cogoSetStaStart = function(v){ cogoState().staStart = parseFloat(v)||0; };
+window.__cogoCalc = function(){
+  const cg = cogoState();
+  try {
+    cg.result = cogoCompute(cg.pis, cg.staStart);
+    if (!cg.result) throw new Error('ข้อมูลจุด PI ไม่พอ');
+  } catch(e){ alert('คำนวณไม่สำเร็จ: '+e.message); cg.result=null; }
+  cogoRenderPanel();
+};
+window.__cogoAddBridge = function(){
+  state.canalBridges = state.canalBridges || [];
+  const cg = cogoState();
+  const sta = cg.result ? cg.result.staStart + cg.result.totalLength/2 : 0;
+  state.canalBridges.push({ sta: Math.round(sta), length: 20, lanes: 2, laneWidth: 3.5, swL: 1.5, swR: 1.5 });
+  cogoRenderPanel();
+};
+window.__cogoRemoveBridge = function(i){
+  state.canalBridges.splice(i,1);
+  cogoRenderPanel();
+};
+window.__cogoSetBridge = function(i, key, val){
+  state.canalBridges[i][key] = parseFloat(val)||0;
+  cogoRenderPlan();
+};
+
+// ---------- persistence hooks (wrap existing global save/load, no edits to obfuscated code) ----------
+function installPersistenceHooks(){
+  try {
+    if (typeof download === 'function' && !download.__cogoWrapped){
+      const _origDownload = download;
+      const wrapped = function(filename, content){
+        try {
+          if (typeof content === 'string' && content.indexOf('"sections"') !== -1 && content.indexOf('"version"') !== -1){
+            const obj = JSON.parse(content);
+            if (state.cogoCL) obj.cogoCL = state.cogoCL;
+            if (state.canalBridges) obj.canalBridges = state.canalBridges;
+            content = JSON.stringify(obj);
+          }
+        } catch(e){ /* fall through with original content */ }
+        return _origDownload(filename, content);
+      };
+      wrapped.__cogoWrapped = true;
+      window.download = wrapped;
+    }
+  } catch(e){}
+  try {
+    if (typeof applyProjectData === 'function' && !applyProjectData.__cogoWrapped){
+      const _origApply = applyProjectData;
+      const wrapped = function(data){
+        const ret = _origApply(data);
+        state.cogoCL = (data && data.cogoCL) ? data.cogoCL : null;
+        state.canalBridges = (data && data.canalBridges) ? data.canalBridges : [];
+        try { cogoRenderPanel(); } catch(e){}
+        return ret;
+      };
+      wrapped.__cogoWrapped = true;
+      window.applyProjectData = wrapped;
+    }
+  } catch(e){}
+}
+
+// ---------- init ----------
+function cogoInit(){
+  installPersistenceHooks();
+  cogoRenderPanel();
+}
+if (document.readyState === 'loading'){
+  document.addEventListener('DOMContentLoaded', cogoInit);
+} else {
+  cogoInit();
+}
+})();
+</script>
+
 </body>
 </html>
