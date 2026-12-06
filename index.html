@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.5</title>
+<title>Street Section Designer V6.45.6</title>
 <!--
-  Street Section Designer V6.45.5  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.6  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.5</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.6</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -832,6 +832,16 @@ function cogoRenderPanel(){
   const cg = cogoState();
   let h = '<h3 style="margin:4px 0">แนวเส้น CL (COGO) — ปรับแก้เส้นสำรวจให้ถูกต้องตามหลักวิศวกรรมทาง</h3>';
   h += '<p class="note">ป้อนจุด PI (พิกัด E,N) และรัศมีโค้งที่แต่ละจุดหักเลี้ยว ระบบจะคำนวณ Tangent/Curve (T, L, Mo, E, C) และสร้างแนวเส้น CL ที่ถูกต้องให้อัตโนมัติ — ใช้ได้แม้ไม่มีไฟล์ DXF นำเข้า<br><b>ไม่ต้องรู้ค่าพิกัดก็ได้</b> — เลื่อนลงไปที่ "แผนผัง (Plan Preview)" ด้านล่าง แล้วลากจุดวงกลมสีฟ้า (PI/START/END) บนภาพเพื่อจัดตำแหน่งแนวเส้นด้วยตาได้โดยตรง ค่า E/N ในตารางจะปรับตามให้เอง</p>';
+  h += '<div style="margin:6px 0;padding:8px;background:'+(cogoRealEditMode?'#f3e5f5':'#eef7ee')+';border-radius:6px;border:1px solid '+(cogoRealEditMode?'#8e24aa':'#2e7d32')+'">'
+    + '<button type="button" onclick="window.__cogoToggleRealEdit()" style="font-weight:bold">'
+    + (cogoRealEditMode ? '✓ กำลังแก้ไขแนว CL บนผังจริงด้านบน (กดเพื่อปิด)' : '📍 กำหนด/ลากแนว CL โดยคลิกบนผังจริงด้านบน')
+    + '</button>'
+    + '<p class="note" style="margin:4px 0 0">'
+    + (cogoRealEditMode
+        ? 'เปิดอยู่ — คลิกบน "ผังตามพิกัดจริง" ด้านบนเพื่อ<b>เพิ่มจุด PI ใหม่</b> ตรงตำแหน่งนั้น หรือ<b>ลากจุดสีม่วง</b>ที่มีอยู่เพื่อย้ายตำแหน่ง (แก้ไขได้แม้ยังไม่เคยกด "คำนวณ")'
+        : 'เปิดโหมดนี้เพื่อกำหนดตำแหน่งจุด PI โดยดูอ้างอิงจากผังจริง (ความกว้างถนน/ทางแยกที่มีอยู่) แทนการพิมพ์ค่าพิกัดเอง — ต้องมีการนำเข้าผัง DXF ในแท็บนี้ก่อน (ดูหัวข้อ "ผังตามพิกัดจริง" ด้านบน)')
+    + '</p>'
+    + '</div>';
   h += '<div style="margin:6px 0;padding:8px;background:#f4f6f7;border-radius:6px">'
     + '<label style="cursor:pointer"><b>นำเข้าแนว CL จากไฟล์ DXF สำรวจ</b> (ค้นหา layer ชื่อมี centerline/CL แล้ววิเคราะห์หาจุด PI + รัศมีโค้งอัตโนมัติจากความโค้งจริงของข้อมูลสำรวจ) '
     + '<input type="file" accept=".dxf" style="margin-left:6px" onchange="window.__cogoImportDxf(this)"></label>'
@@ -912,6 +922,8 @@ function cogoRenderPanel(){
 
 let cogoDragIdx = null;
 let cogoDragXform = null; // {ox, oy, scale, H} — inverse of the current plan view transform
+let cogoRealEditMode = false; // when true, draws draggable PI handles + click-to-add directly on the real plan
+let cogoRealDragIdx = null;   // index into cg.pis currently being dragged on the REAL plan (separate from cogoDragIdx, which is for this module's own preview)
 function cogoRenderPlan(){
   const host = document.getElementById('cogo-plan-svg');
   if (!host) return;
@@ -1034,6 +1046,15 @@ function cogoRenderPlan(){
 // Safe to call anytime (recompute, drag, DXF import, or after lkRender regenerates the view):
 // no-ops quietly if there's no real layout yet, and always clears its own previous overlay first
 // so repeated calls never stack duplicates.
+// Converts a pointer event's screen position into this svg's own user-space coordinates
+// (accounting for its viewBox origin/scale and current on-screen size) — for #lk-body's real
+// plan svg this IS (station, offset) directly, in meters, with no further transform needed.
+function svgLocalPoint(svgEl, ev){
+  const rect = svgEl.getBoundingClientRect();
+  const vb = svgEl.viewBox.baseVal;
+  const scaleX = vb.width / rect.width, scaleY = vb.height / rect.height;
+  return { x: vb.x + (ev.clientX - rect.left) * scaleX, y: vb.y + (ev.clientY - rect.top) * scaleY };
+}
 function cogoInjectRealOverlay(){
   try {
     const svg = document.querySelector('#lk-body svg');
@@ -1041,15 +1062,15 @@ function cogoInjectRealOverlay(){
     // clear any overlay this function added on a previous call (lkRender wipes #lk-body wholesale
     // on its own re-renders, but a COGO-only update — drag/recalc — does not, so do it ourselves)
     svg.querySelectorAll('.cogo-real-overlay').forEach(el => el.remove());
+    svg.onpointerdown = null;
     const host = document.getElementById('lk-body');
     const oldLegend = host && host.querySelector('#cogo-real-overlay-legend');
     if (oldLegend) oldLegend.remove();
     if (!state.layout || !Array.isArray(state.layout.cl) || state.layout.cl.length < 2) return;
     const cg = cogoState();
+    const axis = lkAxis(state.layout.cl);
     const rawPts = cg.rawSurveyPts || [];
     const corrPts = (cg.result && cg.result.points) ? cg.result.points : [];
-    if (rawPts.length < 2 && corrPts.length < 2) return; // nothing to overlay yet
-    const axis = lkAxis(state.layout.cl);
     const NS = 'http://www.w3.org/2000/svg';
     function addPolyline(pts, projectFn, stroke, dash, width){
       const projected = pts.map(p => projectFn(axis, p.e !== undefined ? p.e : p[0], p.n !== undefined ? p.n : p[1])).filter(Boolean);
@@ -1066,6 +1087,53 @@ function cogoInjectRealOverlay(){
     }
     if (rawPts.length > 1) addPolyline(rawPts, projectToAxis, '#1565c0', '10 6', '1.4');
     if (corrPts.length > 1) addPolyline(corrPts, projectToAxis, '#e65100', null, '1.6');
+
+    // ---- click-to-add / drag-to-move PI points directly on the real plan ----
+    if (cogoRealEditMode){
+      cg.pis.forEach((p,i) => {
+        const proj = projectToAxis(axis, p.e, p.n);
+        if (!proj) return;
+        const label = i===0 ? 'START' : (i===cg.pis.length-1 ? 'END' : ('PI'+i));
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', proj.sta); c.setAttribute('cy', proj.offset);
+        c.setAttribute('r', 2.5);
+        c.setAttribute('fill', '#8e24aa'); c.setAttribute('fill-opacity', '0.35');
+        c.setAttribute('stroke', '#8e24aa'); c.setAttribute('stroke-width', '0.6');
+        c.setAttribute('class', 'cogo-real-overlay');
+        c.style.cursor = 'grab';
+        c.addEventListener('pointerdown', function(ev){
+          ev.preventDefault(); ev.stopPropagation();
+          cogoRealDragIdx = i;
+          try { ev.target.setPointerCapture(ev.pointerId); } catch(err){}
+        });
+        svg.appendChild(c);
+        const t = document.createElementNS(NS, 'text');
+        t.setAttribute('x', proj.sta); t.setAttribute('y', proj.offset - 3.2);
+        t.setAttribute('font-size', '3.2'); t.setAttribute('fill', '#6a1b9a'); t.setAttribute('text-anchor', 'middle');
+        t.setAttribute('class', 'cogo-real-overlay');
+        t.style.pointerEvents = 'none';
+        t.textContent = label;
+        svg.appendChild(t);
+      });
+      // clicking anywhere else on the real plan (not on a PI handle, which stops propagation above)
+      // adds a brand-new PI at that spot, inserted in station order among the existing points
+      svg.onpointerdown = function(ev){
+        try {
+          const local = svgLocalPoint(svg, ev);
+          const world = axis.off(local.x, local.y);
+          const e = Math.round(world[0]*1000)/1000, n = Math.round(world[1]*1000)/1000;
+          let insertAt = cg.pis.length;
+          for (let k=0; k<cg.pis.length; k++){
+            const kProj = projectToAxis(axis, cg.pis[k].e, cg.pis[k].n);
+            if (kProj && local.x < kProj.sta){ insertAt = k; break; }
+          }
+          cg.pis.splice(insertAt, 0, { e, n, r: 0 });
+          try { cg.result = cogoCompute(cg.pis, cg.staStart); } catch(err){ cg.result = null; }
+          cogoRenderPanel();
+        } catch(err){}
+      };
+    }
+
     if (host){
       const legend = document.createElement('div');
       legend.id = 'cogo-real-overlay-legend';
@@ -1073,10 +1141,40 @@ function cogoInjectRealOverlay(){
       let parts = '<b>ภาพรวมแนว COGO บนผังจริง:</b> ';
       if (rawPts.length > 1) parts += '<span style="display:inline-block;width:18px;border-top:2px dashed #1565c0;vertical-align:middle;margin:0 4px 0 6px"></span>แนวจากการสำรวจเดิม';
       if (corrPts.length > 1) parts += '<span style="display:inline-block;width:18px;border-top:2px solid #e65100;vertical-align:middle;margin:0 4px 0 10px"></span>แนวที่ปรับแก้ (COGO)';
+      if (cogoRealEditMode) parts += '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#8e24aa;vertical-align:middle;margin:0 4px 0 10px"></span>จุด PI (ลากเพื่อย้าย, คลิกที่ว่างเพื่อเพิ่มจุดใหม่)';
       legend.innerHTML = parts;
-      svg.insertAdjacentElement('afterend', legend);
+      if (rawPts.length > 1 || corrPts.length > 1 || cogoRealEditMode) svg.insertAdjacentElement('afterend', legend);
     }
   } catch(e){ /* best-effort overlay; never break the real plan view */ }
+}
+window.__cogoToggleRealEdit = function(){
+  cogoRealEditMode = !cogoRealEditMode;
+  cogoRenderPanel();
+};
+function cogoRealPointerMove(ev){
+  if (cogoRealDragIdx === null) return;
+  try {
+    const svg = document.querySelector('#lk-body svg');
+    if (!svg || !state.layout || !Array.isArray(state.layout.cl)) return;
+    const local = svgLocalPoint(svg, ev);
+    const axis = lkAxis(state.layout.cl);
+    const world = axis.off(local.x, local.y);
+    const cg = cogoState();
+    if (!cg.pis[cogoRealDragIdx]) return;
+    cg.pis[cogoRealDragIdx].e = Math.round(world[0]*1000)/1000;
+    cg.pis[cogoRealDragIdx].n = Math.round(world[1]*1000)/1000;
+    try { cg.result = cogoCompute(cg.pis, cg.staStart); } catch(err){ cg.result = null; }
+    cogoRenderPlan(); // redraws this module's own preview + re-injects the real-plan overlay/handles
+    const eInput = document.getElementById('cogo-pi-e-'+cogoRealDragIdx);
+    const nInput = document.getElementById('cogo-pi-n-'+cogoRealDragIdx);
+    if (eInput) eInput.value = cg.pis[cogoRealDragIdx].e;
+    if (nInput) nInput.value = cg.pis[cogoRealDragIdx].n;
+  } catch(e){}
+}
+function cogoRealPointerUp(){
+  if (cogoRealDragIdx === null) return;
+  cogoRealDragIdx = null;
+  cogoRenderPanel(); // full refresh: table, ผ.1977 report, etc.
 }
 
 // ---------- UI event handlers (exposed globally for inline onclick/onchange) ----------
@@ -1229,6 +1327,9 @@ function cogoInit(){
   document.addEventListener('pointermove', cogoPointerMove);
   document.addEventListener('pointerup', cogoPointerUp);
   document.addEventListener('pointercancel', cogoPointerUp);
+  document.addEventListener('pointermove', cogoRealPointerMove);
+  document.addEventListener('pointerup', cogoRealPointerUp);
+  document.addEventListener('pointercancel', cogoRealPointerUp);
 }
 if (document.readyState === 'loading'){
   document.addEventListener('DOMContentLoaded', cogoInit);
