@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45</title>
+<title>Street Section Designer V6.45.1</title>
 <!--
-  Street Section Designer V6.45  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.45.1  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.1</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -630,6 +630,154 @@ function cogoPointAtSta(result, sta){
   return { e:last.e, n:last.n, heading: azimuthDeg(prev,last) };
 }
 
+// ---------- DXF survey-CL import + auto PI/radius detection ----------
+// Minimal DXF group-code reader: pairs up (code, value) lines, groups into entities
+// by code 0, tracks layer (code 8) and vertex coords (code 10/20 for LWPOLYLINE,
+// plus 11/21 second point for LINE). Independent of lkParseDXF — does not touch it.
+function cogoParseDxfEntities(text){
+  const raw = text.split(/\r\n|\r|\n/);
+  const lines = [];
+  for (let i=0;i+1<raw.length;i+=2){ lines.push([raw[i].trim(), raw[i+1]]); }
+  const entities = [];
+  let cur = null;
+  for (const [code, val] of lines){
+    if (code === '0'){
+      if (cur) entities.push(cur);
+      cur = { type: val, layer: null, pts: [] };
+    } else if (cur){
+      if (code === '8') cur.layer = val;
+      else if (code === '10') cur._x = parseFloat(val);
+      else if (code === '20'){
+        if (cur._x !== undefined) cur.pts.push({ e: cur._x, n: parseFloat(val) });
+        cur._x = undefined;
+      } else if (code === '11') cur._x2 = parseFloat(val);
+      else if (code === '21'){
+        if (cur._x2 !== undefined) cur.pts.push({ e: cur._x2, n: parseFloat(val) });
+        cur._x2 = undefined;
+      }
+    }
+  }
+  if (cur) entities.push(cur);
+  return entities;
+}
+// layer-name patterns that indicate a surveyed centerline (same intent as the
+// existing lk* role aliases for 'cl' — kept independent/duplicated on purpose,
+// per the "never touch lk* internals" rule)
+const COGO_CL_LAYER_RE = /centerline|center_line|centre.?line|^cl$|_cl$/i;
+function cogoFindClPoints(text){
+  const ents = cogoParseDxfEntities(text);
+  const candidates = ents.filter(e => e.layer && COGO_CL_LAYER_RE.test(e.layer) && e.pts.length >= 3);
+  if (!candidates.length) return null;
+  candidates.sort((a,b)=> b.pts.length - a.pts.length);
+  return candidates[0].pts;
+}
+function cogoLine2ptIntersect(a1,a2,b1,b2){
+  const d1 = { e:a2.e-a1.e, n:a2.n-a1.n }, d2 = { e:b2.e-b1.e, n:b2.n-b1.n };
+  const det = d1.e*d2.n - (-d2.e)*d1.n;
+  if (Math.abs(det) < 1e-9) return null;
+  const bx = b1.e-a1.e, by = b1.n-a1.n;
+  const t = (bx*d2.n - (-d2.e)*by) / det;
+  return { e: a1.e + t*d1.e, n: a1.n + t*d1.n };
+}
+function cogoCircleFit(pts){
+  const n = pts.length;
+  const mx = pts.reduce((s,p)=>s+p.e,0)/n, my = pts.reduce((s,p)=>s+p.n,0)/n;
+  const u = pts.map(p=>p.e-mx), v = pts.map(p=>p.n-my);
+  let Suu=0,Svv=0,Suv=0,Suuu=0,Svvv=0,Suvv=0,Svuu=0;
+  for (let i=0;i<n;i++){
+    Suu+=u[i]*u[i]; Svv+=v[i]*v[i]; Suv+=u[i]*v[i];
+    Suuu+=u[i]**3; Svvv+=v[i]**3; Suvv+=u[i]*v[i]*v[i]; Svuu+=v[i]*u[i]*u[i];
+  }
+  const A11=Suu,A12=Suv,A21=Suv,A22=Svv, B1=(Suuu+Suvv)/2, B2=(Svvv+Svuu)/2;
+  const det = A11*A22-A12*A21;
+  if (Math.abs(det) < 1e-9) return { R: 0, c: {e:mx,n:my} };
+  const uc = (B1*A22-A12*B2)/det, vc = (A11*B2-B1*A21)/det;
+  const cx = uc+mx, cy = vc+my;
+  const R = Math.sqrt(uc*uc+vc*vc+(Suu+Svv)/n);
+  return { R, c: { e:cx, n:cy } };
+}
+// Segments the dense survey polyline into straight/curve runs by local heading-change
+// rate (deg/m), merges short noise blips, then builds a PI+radius list: straight runs'
+// own endpoints give the 2-point tangent lines, consecutive tangents are intersected
+// to get each interior PI, and each curve run's points are circle-fit for its radius.
+function cogoAutoDetectPIs(pts){
+  const n = pts.length;
+  if (n < 5) return null;
+  const cum = [0];
+  for (let i=1;i<n;i++) cum.push(cum[i-1] + dist(pts[i-1], pts[i]));
+  const W = 4, THRESH = 0.25; // deg/m
+  const rate = new Array(n).fill(0);
+  for (let i=0;i<n;i++){
+    const a = Math.max(0,i-W), b = Math.min(n-1,i+W);
+    if (b-a < 2) continue;
+    const h1 = azimuthDeg(pts[a], pts[a+1]);
+    const h2 = azimuthDeg(pts[b-1], pts[b]);
+    let dh = h2-h1; while (dh>180) dh-=360; while (dh<=-180) dh+=360;
+    const dl = cum[b]-cum[a];
+    rate[i] = dl>1e-6 ? dh/dl : 0;
+  }
+  const flags = rate.map(r => Math.abs(r) > THRESH ? 'C' : 'S');
+  // group into runs, drop curve runs shorter than 3 points or 3m as noise
+  const groups = [];
+  let s = 0;
+  for (let i=1;i<=n;i++){
+    if (i===n || flags[i] !== flags[s]){
+      groups.push({ flag: flags[s], a: s, b: i-1, len: cum[i-1]-cum[s] });
+      s = i;
+    }
+  }
+  const clean = groups.map(g => (g.flag==='C' && (g.b-g.a < 4 || g.len < 3)) ? {...g, flag:'S'} : g);
+  // merge adjacent same-flag groups after cleaning
+  const merged = [];
+  for (const g of clean){
+    if (merged.length && merged[merged.length-1].flag === g.flag){
+      merged[merged.length-1].b = g.b; merged[merged.length-1].len += g.len;
+    } else merged.push({...g});
+  }
+  const straights = merged.filter(g=>g.flag==='S');
+  const curves = merged.filter(g=>g.flag==='C');
+  if (!straights.length) return null;
+  if (!curves.length){
+    // no real curve detected — straight line start to end
+    return [ { e:pts[0].e, n:pts[0].n, r:0 }, { e:pts[n-1].e, n:pts[n-1].n, r:0 } ];
+  }
+  const pis = [ { e:pts[straights[0].a].e, n:pts[straights[0].a].n, r:0 } ];
+  for (let k=0;k<merged.length;k++){
+    const g = merged[k];
+    if (g.flag !== 'C') continue;
+    const prevS = merged.slice(0,k).reverse().find(x=>x.flag==='S');
+    const nextS = merged.slice(k+1).find(x=>x.flag==='S');
+    if (!prevS || !nextS) continue;
+    const a1 = pts[prevS.a], a2 = pts[prevS.b]; // full span of the straight run = stable tangent direction
+    const b1 = pts[nextS.a], b2 = pts[nextS.b];
+    const pi = cogoLine2ptIntersect(a1,a2,b1,b2);
+    const fit = cogoCircleFit(pts.slice(g.a, g.b+1));
+    if (pi) pis.push({ e: pi.e, n: pi.n, r: Math.round(fit.R*100)/100 });
+  }
+  pis.push({ e:pts[straights[straights.length-1].b].e, n:pts[straights[straights.length-1].b].n, r:0 });
+  return pis;
+}
+window.__cogoImportDxf = function(fileInput){
+  const f = fileInput.files && fileInput.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    try {
+      const clPts = cogoFindClPoints(reader.result);
+      if (!clPts) { alert('ไม่พบ layer แนวศูนย์กลางถนนในไฟล์ DXF นี้ (ชื่อ layer ควรมีคำว่า centerline หรือ CL)'); return; }
+      const pis = cogoAutoDetectPIs(clPts);
+      if (!pis || pis.length < 2) { alert('วิเคราะห์แนวเส้นจากไฟล์ไม่สำเร็จ — ข้อมูลอาจน้อยเกินไปหรือไม่ต่อเนื่อง'); return; }
+      const cg = cogoState();
+      cg.pis = pis.map(p => ({ e: Math.round(p.e*1000)/1000, n: Math.round(p.n*1000)/1000, r: p.r||0 }));
+      cg.result = null;
+      cogoRenderPanel();
+      alert('นำเข้าแนว CL จากไฟล์ DXF แล้ว พบจุด PI โดยประมาณ ' + (cg.pis.length-2) + ' จุด (ไม่รวมจุดเริ่ม/จบ) — ตรวจสอบค่าพิกัด/รัศมีก่อนกด "คำนวณ" ค่ารัศมีเป็นค่าประมาณจากความโค้งของข้อมูลสำรวจจริง ควรยืนยัน/ปรับตามมาตรฐานที่ใช้ออกแบบ');
+    } catch(e){ alert('อ่านไฟล์ DXF ไม่สำเร็จ: ' + e.message); }
+    fileInput.value = '';
+  };
+  reader.readAsText(f);
+};
+
 // ---------- state helpers ----------
 function cogoState(){
   if (!state.cogoCL) state.cogoCL = { pis: [ {e:0,n:0,r:0}, {e:100,n:100,r:30}, {e:200,n:200,r:0} ], staStart: 0, result: null };
@@ -646,6 +794,11 @@ function cogoRenderPanel(){
   const cg = cogoState();
   let h = '<h3 style="margin:4px 0">แนวเส้น CL (COGO) — ปรับแก้เส้นสำรวจให้ถูกต้องตามหลักวิศวกรรมทาง</h3>';
   h += '<p class="note">ป้อนจุด PI (พิกัด E,N) และรัศมีโค้งที่แต่ละจุดหักเลี้ยว ระบบจะคำนวณ Tangent/Curve (T, L, Mo, E, C) และสร้างแนวเส้น CL ที่ถูกต้องให้อัตโนมัติ — ใช้ได้แม้ไม่มีไฟล์ DXF นำเข้า</p>';
+  h += '<div style="margin:6px 0;padding:8px;background:#f4f6f7;border-radius:6px">'
+    + '<label style="cursor:pointer"><b>นำเข้าแนว CL จากไฟล์ DXF สำรวจ</b> (ค้นหา layer ชื่อมี centerline/CL แล้ววิเคราะห์หาจุด PI + รัศมีโค้งอัตโนมัติจากความโค้งจริงของข้อมูลสำรวจ) '
+    + '<input type="file" accept=".dxf" style="margin-left:6px" onchange="window.__cogoImportDxf(this)"></label>'
+    + '<p class="note" style="margin:4px 0 0">ค่าที่ได้เป็นค่าประมาณจากรูปร่างแนวสำรวจ — ควรตรวจสอบ/ปรับรัศมีให้ตรงกับค่าที่ใช้ออกแบบจริงก่อนนำไปใช้งาน</p>'
+    + '</div>';
   h += '<table class="lk-pi-table" style="border-collapse:collapse;font-size:.85rem">';
   h += '<tr style="background:#eef2f5"><th style="padding:3px 6px">#</th><th style="padding:3px 6px">E (Easting)</th><th style="padding:3px 6px">N (Northing)</th><th style="padding:3px 6px">รัศมี R (ม.)</th><th style="padding:3px 6px"></th></tr>';
   cg.pis.forEach((p,i)=>{
