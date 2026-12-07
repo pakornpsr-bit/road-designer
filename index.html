@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.45.7</title>
+<title>Street Section Designer V6.46</title>
 <!--
-  Street Section Designer V6.45.7  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.46  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.45.7</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.46</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -1372,6 +1372,409 @@ if (document.readyState === 'loading'){
 } else {
   cogoInit();
 }
+})();
+</script>
+
+<!-- ========================================================================
+     Cross-section Callouts (V6.46)
+     Lets the user pick an existing part/segment of the CURRENT typical
+     section (tab① "รูปตัด") and attach a short note to it. Each callout is
+     drawn as a numbered flag + a dashed leader line directly on the live
+     cross-section (#road-canvas) AND on the matching construction-drawing
+     sheet (S-xx, tab④ "แบบก่อสร้าง"); a separate table (both in this panel
+     and reproduced on the sheet itself) lists each number's full note text.
+
+     Added as a separate, plain (non-obfuscated) module, same safe-editing
+     pattern as the COGO module above — does not edit renderSection() or
+     buildSheets() (both deep inside the obfuscated bundle); instead it
+     wraps those two existing global entry points and re-injects its own
+     overlay after each one redraws.
+
+     Persists via state.sections[i].callouts. The SAVE side needs no help —
+     verified empirically that saveProject()/download() serialize
+     state.sections (and therefore any extra field placed directly on a
+     section object) as-is. The LOAD side does need help — verified
+     empirically that applyProjectData() reconstructs each section object
+     field-by-field and silently drops unknown keys — so this wraps
+     applyProjectData() (independently of the COGO module's own wrap of the
+     same function; wraps compose fine, same precedent as that module) and
+     copies `.callouts` back onto each loaded state.sections[i] afterward.
+
+     Anchor-X note: live canvas segment groups are tagged
+     <g class="segment-group" data-segid="N"> (confirmed via DOM inspection)
+     with plain numeric x/width/cx/points attributes on their children (no
+     enclosing transform) — groupXExtent() below reads those attributes
+     directly rather than calling getBBox(), because getBBox() silently
+     returns an all-empty box for any element whose ancestor is
+     display:none (confirmed by testing: #view-section is display:none
+     whenever another tab is active), and building the sheet overlay needs
+     to read every OTHER typical section's geometry while tab④ itself is
+     the one currently visible. To get that geometry for every section,
+     this calls the existing setActiveSection(id) + renderSection() for
+     each state.sections[] entry in turn (exactly what the UI itself does
+     when the user clicks between sections in secmgr), reads the resulting
+     attributes, then restores whichever section was originally active.
+     ======================================================================== -->
+<script>
+(function(){
+  'use strict';
+
+  // ---------- data ----------
+  function calloutsOf(sec){
+    if (!sec.callouts) sec.callouts = [];
+    return sec.callouts;
+  }
+  function activeSection(){
+    if (!state || !Array.isArray(state.sections)) return null;
+    return state.sections.find(s => s.segments === state.segments) || state.sections[0] || null;
+  }
+  function segLabel(sec, segid){
+    const seg = (sec.segments || []).find(s => String(s.id) === String(segid));
+    if (!seg) return '#' + segid;
+    return (seg.name && seg.name.trim()) ? seg.name.trim() : (seg.type || '?') + ' #' + seg.id;
+  }
+
+  // ---------- geometry: read segment-group extents from plain attributes ----------
+  // (works even while #road-canvas's ancestor is display:none — see header note)
+  function groupXExtent(g){
+    let minX = Infinity, maxX = -Infinity;
+    function consider(x){ if (isFinite(x)){ if (x < minX) minX = x; if (x > maxX) maxX = x; } }
+    g.querySelectorAll('*').forEach(el => {
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'rect' || tag === 'image' || tag === 'use'){
+        const x = parseFloat(el.getAttribute('x'));
+        const w = parseFloat(el.getAttribute('width')) || 0;
+        if (isFinite(x)){ consider(x); consider(x + w); }
+      } else if (tag === 'circle' || tag === 'ellipse'){
+        const cx = parseFloat(el.getAttribute('cx'));
+        const r = parseFloat(el.getAttribute('r') || el.getAttribute('rx')) || 0;
+        if (isFinite(cx)){ consider(cx - r); consider(cx + r); }
+      } else if (tag === 'line'){
+        consider(parseFloat(el.getAttribute('x1')));
+        consider(parseFloat(el.getAttribute('x2')));
+      } else if (tag === 'polygon' || tag === 'polyline'){
+        (el.getAttribute('points') || '').trim().split(/\s+/).forEach(p => {
+          consider(parseFloat(p.split(',')[0]));
+        });
+      }
+    });
+    if (!isFinite(minX)) return null;
+    return { min: minX, max: maxX, center: (minX + maxX) / 2 };
+  }
+  function liveAnchorsNow(){
+    // segid -> center-x (px, current #road-canvas contents, whichever section is active right now)
+    const out = {};
+    document.querySelectorAll('#road-canvas g.segment-group[data-segid]').forEach(g => {
+      const id = g.getAttribute('data-segid');
+      const ext = groupXExtent(g);
+      if (!ext) return;
+      if (!out[id]) out[id] = { min: ext.min, max: ext.max };
+      else { out[id].min = Math.min(out[id].min, ext.min); out[id].max = Math.max(out[id].max, ext.max); }
+    });
+    Object.keys(out).forEach(id => { out[id] = (out[id].min + out[id].max) / 2; });
+    return out;
+  }
+  // segid -> center-x (px), for every state.sections[] entry, by switching the
+  // active section momentarily (safe: restores the original selection after).
+  function liveAnchorsAllSections(){
+    const result = [];
+    if (!state || !Array.isArray(state.sections)) return result;
+    const origSec = activeSection();
+    state.sections.forEach(sec => {
+      try {
+        if (typeof setActiveSection === 'function') setActiveSection(sec.id);
+        if (typeof renderSection === 'function') renderSection();
+        result.push(liveAnchorsNow());
+      } catch(e){ result.push({}); }
+    });
+    try {
+      if (origSec && typeof setActiveSection === 'function'){
+        setActiveSection(origSec.id);
+        renderSection();
+      }
+    } catch(e){}
+    return result;
+  }
+
+  // ---------- construction-sheet calibration ----------
+  // Every S-xx sheet prints its own "มาตราส่วน 1:NNN" and always draws a "CL"
+  // label at its own horizontal center — together these are enough to convert
+  // a live-canvas px (SCALE = 60 px/m, confirmed in CONTEXT.md) into the
+  // matching sheet mm, with no other knowledge of buildSheets() needed.
+  // Verified against a real project: predicted sheet-x for a known reference
+  // label ("ท่อ คสล." pipe text, which this sheet draws at a fixed offset
+  // from its segment) matched the sheet's own actual rendered x exactly on
+  // both sides (0 residual).
+  const LIVE_PX_PER_M = 60;
+  function sheetXform(sheetSvg){
+    const texts = Array.from(sheetSvg.querySelectorAll('text'));
+    const titleTxt = texts.map(t => t.textContent).find(t => /มาตราส่วน\s*1\s*:\s*[\d.]+/.test(t));
+    const m = titleTxt && titleTxt.match(/มาตราส่วน\s*1\s*:\s*([\d.]+)/);
+    const scaleDenom = m ? parseFloat(m[1]) : null;
+    const clText = texts.find(t => t.textContent.trim() === 'CL');
+    if (!scaleDenom || !clText) return null;
+    const mmPerPx = (1000 / scaleDenom) / LIVE_PX_PER_M;
+    return { originMm: parseFloat(clText.getAttribute('x')), mmPerPx };
+  }
+  function crossSectionSheetSvgs(){
+    return Array.from(document.querySelectorAll('#sheets svg')).filter(s => {
+      const t0 = s.querySelector('text');
+      return t0 && /รูปตัดมาตรฐาน|TYPICAL SECTION/.test(t0.textContent);
+    });
+  }
+
+  // ---------- flag + leader drawing ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  function makeFlag(x, topY, circleY, num, sheet){
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'callout-overlay');
+    const line = document.createElementNS(NS, 'line');
+    line.setAttribute('x1', x); line.setAttribute('y1', topY);
+    line.setAttribute('x2', x); line.setAttribute('y2', circleY);
+    line.setAttribute('stroke', '#c2185b');
+    line.setAttribute('stroke-width', sheet ? 0.25 : 1.5);
+    line.setAttribute('stroke-dasharray', sheet ? '1.2 0.8' : '4 3');
+    g.appendChild(line);
+    const r = sheet ? 2.3 : 10;
+    const circle = document.createElementNS(NS, 'circle');
+    circle.setAttribute('cx', x); circle.setAttribute('cy', circleY); circle.setAttribute('r', r);
+    circle.setAttribute('fill', '#fff'); circle.setAttribute('stroke', '#c2185b');
+    circle.setAttribute('stroke-width', sheet ? 0.3 : 1.5);
+    g.appendChild(circle);
+    const txt = document.createElementNS(NS, 'text');
+    txt.setAttribute('x', x); txt.setAttribute('y', circleY);
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('dominant-baseline', 'central');
+    txt.setAttribute('font-size', sheet ? 2.6 : 12);
+    txt.setAttribute('font-weight', 'bold');
+    txt.setAttribute('fill', '#c2185b');
+    txt.textContent = String(num);
+    g.appendChild(txt);
+    return g;
+  }
+  // Sorts callouts by anchor-x and stacks each numbered circle further down
+  // whenever two callouts land close together in x, so flags never overlap;
+  // the leader itself stays a plain vertical line in every case since only
+  // the circle's y (not x) changes with stacking depth.
+  function placeCallouts(list, anchorOf, startY, step, minGapX){
+    const items = list.map((c, i) => ({ num: i + 1, x: anchorOf(c.segid) })).filter(o => o.x !== null && o.x !== undefined && isFinite(o.x));
+    items.sort((a, b) => a.x - b.x);
+    let lastX = null, depth = 0;
+    return items.map(o => {
+      if (lastX !== null && Math.abs(o.x - lastX) < minGapX) depth++; else depth = 0;
+      lastX = o.x;
+      return { num: o.num, x: o.x, y: startY + depth * step };
+    });
+  }
+
+  function injectLiveOverlay(){
+    const svg = document.getElementById('road-canvas');
+    if (!svg) return;
+    svg.querySelectorAll('.callout-overlay').forEach(el => el.remove());
+    const sec = activeSection();
+    if (!sec) return;
+    const list = calloutsOf(sec);
+    if (!list.length) return;
+    const anchors = liveAnchorsNow();
+    const topY = 990;
+    const placed = placeCallouts(list, segid => anchors[segid], 1015, 26, 40);
+    placed.forEach(p => svg.appendChild(makeFlag(p.x, topY, p.y, p.num, false)));
+  }
+
+  function injectSheetOverlay(){
+    const sheets = crossSectionSheetSvgs();
+    if (!sheets.length) return;
+    if (!state || !Array.isArray(state.sections)) return;
+    // state.sections[] order is assumed to match the order buildSheets()
+    // emits its S-xx sheets in (both walk the same array) — true for every
+    // project tested so far; documented as an assumption, not a certainty,
+    // since buildSheets() itself is obfuscated and can't be read directly.
+    const anchorsPerSection = liveAnchorsAllSections();
+    sheets.forEach((sheetSvg, idx) => {
+      sheetSvg.querySelectorAll('.callout-overlay').forEach(el => el.remove());
+      const sec = state.sections[idx];
+      if (!sec) return;
+      const list = calloutsOf(sec);
+      if (!list.length) return;
+      const xform = sheetXform(sheetSvg);
+      const anchors = anchorsPerSection[idx] || {};
+      if (!xform) return;
+      // Flag placement: y=98..113 is the one band confirmed (by reading every
+      // <text> element's own y on a real sheet) to be clear of other content
+      // across the whole sheet width — it sits right below the surface-level
+      // "±0.000 (ผิวจราจร ที่ CL)" label and right above the first pipe-depth
+      // label, between the drawing itself and the width/slope/RL table below
+      // it. An earlier attempt placed flags directly under the drawing
+      // (y=168+) and collided visibly with the structural-layers list and the
+      // sheet's own pre-existing generic "หมายเหตุ" box that already lives
+      // there — confirmed by screenshot, fixed by moving here instead.
+      const topY = 100;
+      const placed = placeCallouts(list, segid => {
+        const xPx = anchors[segid];
+        return (xPx === undefined) ? null : (xform.originMm + xPx * xform.mmPerPx);
+      }, 108, 4, 8);
+      placed.forEach(p => sheetSvg.appendChild(makeFlag(p.x, topY, p.y, p.num, true)));
+      // Full note text can't follow a leader down to this band without
+      // crossing the structural-layers list and the dimension table (both
+      // span the sheet's full width around y=115-215) — so, matching
+      // ordinary drafting practice, the flag near the feature carries only
+      // its number, and the matching description sits in its own numbered
+      // list in the one remaining open band (confirmed clear by the same
+      // reading): right above the title block, below every other column.
+      if (placed.length){
+        const notesG = document.createElementNS(NS, 'g');
+        notesG.setAttribute('class', 'callout-overlay');
+        let y = 221;
+        const headerTxt = document.createElementNS(NS, 'text');
+        headerTxt.setAttribute('x', 22); headerTxt.setAttribute('y', y);
+        headerTxt.setAttribute('font-size', 3); headerTxt.setAttribute('font-weight', 'bold');
+        headerTxt.setAttribute('fill', '#c2185b');
+        headerTxt.textContent = 'หมายเหตุเพิ่มเติม (Callout):';
+        notesG.appendChild(headerTxt);
+        y += 5;
+        list.forEach((c, i) => {
+          if (y > 250) return; // stay clear of the title block (starts at y=255)
+          const t = document.createElementNS(NS, 'text');
+          t.setAttribute('x', 22); t.setAttribute('y', y);
+          t.setAttribute('font-size', 2.6); t.setAttribute('fill', '#333');
+          t.textContent = (i + 1) + '. ' + segLabel(sec, c.segid) + ' — ' + c.note;
+          notesG.appendChild(t);
+          y += 4.2;
+        });
+        sheetSvg.appendChild(notesG);
+      }
+    });
+  }
+
+  // ---------- on-screen panel (tab① section view) ----------
+  function ensurePanel(){
+    if (document.getElementById('callout-panel')) return;
+    const anchor = document.getElementById('checks');
+    if (!anchor || !anchor.parentElement) return;
+    const div = document.createElement('div');
+    div.id = 'callout-panel';
+    div.style.cssText = 'margin-top:12px;padding:10px;border:1px solid #e0b3c6;border-radius:6px;background:#fff6fa';
+    div.innerHTML =
+      '<div style="font-weight:bold;color:#c2185b;margin-bottom:6px">📌 Callout อธิบายรายละเอียดรูปตัด</div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">' +
+        '<select id="callout-segsel" style="min-width:140px"></select>' +
+        '<input id="callout-text" placeholder="ข้อความหมายเหตุ" style="flex:1;min-width:160px">' +
+        '<button class="btn" onclick="window.__calloutAdd()">+ เพิ่ม</button>' +
+      '</div>' +
+      '<table id="callout-table" style="width:100%;border-collapse:collapse;font-size:13px"></table>';
+    anchor.parentElement.insertBefore(div, anchor.nextSibling);
+  }
+  function renderCalloutPanel(){
+    ensurePanel();
+    const sec = activeSection();
+    const sel = document.getElementById('callout-segsel');
+    const tbl = document.getElementById('callout-table');
+    if (!sec || !sel || !tbl) return;
+    sel.innerHTML = (sec.segments || []).map(s =>
+      '<option value="' + s.id + '">' + esc(segLabel(sec, s.id)) + '</option>'
+    ).join('');
+    const list = calloutsOf(sec);
+    tbl.innerHTML = list.map((c, i) =>
+      '<tr style="border-bottom:1px solid #eee">' +
+        '<td style="padding:3px 6px;color:#c2185b;font-weight:bold;width:24px">' + (i + 1) + '</td>' +
+        '<td style="padding:3px 6px;width:120px">' + esc(segLabel(sec, c.segid)) + '</td>' +
+        '<td style="padding:3px 6px">' + esc(c.note) + '</td>' +
+        '<td style="padding:3px 6px;width:30px"><button class="btn-danger" style="padding:2px 7px" onclick="window.__calloutRemove(' + i + ')">✕</button></td>' +
+      '</tr>'
+    ).join('');
+    try { injectLiveOverlay(); } catch(e){}
+  }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+  window.__calloutAdd = function(){
+    const sec = activeSection();
+    if (!sec) return;
+    const sel = document.getElementById('callout-segsel');
+    const input = document.getElementById('callout-text');
+    const note = (input.value || '').trim();
+    if (!note || !sel.value) return;
+    calloutsOf(sec).push({ segid: sel.value, note: note });
+    input.value = '';
+    renderCalloutPanel();
+  };
+  window.__calloutRemove = function(i){
+    const sec = activeSection();
+    if (!sec) return;
+    calloutsOf(sec).splice(i, 1);
+    renderCalloutPanel();
+  };
+
+  // ---------- wrap existing global entry points (no edits to obfuscated code) ----------
+  function installHooks(){
+    try {
+      if (typeof renderSection === 'function' && !renderSection.__calloutWrapped){
+        const _orig = renderSection;
+        const wrapped = function(){
+          const ret = _orig.apply(this, arguments);
+          try { renderCalloutPanel(); } catch(e){}
+          return ret;
+        };
+        wrapped.__calloutWrapped = true;
+        window.renderSection = wrapped;
+      }
+    } catch(e){}
+    try {
+      // buildSheets() itself only RETURNS an array of {id,title,svg-string}
+      // objects — it never touches the DOM. renderDraw() is the function
+      // that actually calls buildSheets() and writes the resulting markup
+      // into #sheets (confirmed by reading renderDraw()'s own source), so
+      // that is the point to hook: calling injectSheetOverlay() right after
+      // buildSheets() itself returns (tried first) ran before the sheet
+      // markup existed in the DOM yet, and found nothing to inject into.
+      if (typeof renderDraw === 'function' && !renderDraw.__calloutWrapped){
+        const _orig = renderDraw;
+        const wrapped = function(){
+          const ret = _orig.apply(this, arguments);
+          try { injectSheetOverlay(); } catch(e){}
+          return ret;
+        };
+        wrapped.__calloutWrapped = true;
+        window.renderDraw = wrapped;
+      }
+    } catch(e){}
+    try {
+      // applyProjectData() reconstructs each state.sections[] entry field-by-
+      // field and drops any key it doesn't know about (verified empirically
+      // — saveProject()/download() DO preserve extra fields on the way out,
+      // only the load path strips them), so copy `.callouts` back on after
+      // the original load runs. Composes fine with the COGO module's own
+      // wrap of the same function (independent flag, same precedent).
+      if (typeof applyProjectData === 'function' && !applyProjectData.__calloutWrapped){
+        const _orig = applyProjectData;
+        const wrapped = function(data){
+          const ret = _orig(data);
+          try {
+            if (data && Array.isArray(data.sections) && Array.isArray(state.sections)){
+              data.sections.forEach((raw, i) => {
+                if (raw && Array.isArray(raw.callouts) && state.sections[i]){
+                  state.sections[i].callouts = raw.callouts;
+                }
+              });
+            }
+          } catch(e){}
+          try { renderCalloutPanel(); } catch(e){}
+          return ret;
+        };
+        wrapped.__calloutWrapped = true;
+        window.applyProjectData = wrapped;
+      }
+    } catch(e){}
+  }
+
+  function init(){
+    installHooks();
+    try { renderCalloutPanel(); } catch(e){}
+  }
+  if (document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
 </script>
 
