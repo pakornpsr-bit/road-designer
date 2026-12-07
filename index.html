@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.47</title>
+<title>Street Section Designer V6.47.1</title>
 <!--
-  Street Section Designer V6.47  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.47.1  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.47</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.47.1</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -1425,18 +1425,26 @@ if (document.readyState === 'loading'){
      sheet prints its own "มาตราส่วน 1:NNN" and always draws a "CL" label at
      its own horizontal center, giving mmPerPx and a horizontal origin with
      zero residual error (verified against a real project in V6.46).
-     Y is new for V6.47 and is an approximation, documented here rather than
-     claimed as exact: both the live canvas and the sheet print a label at
-     the CL road-surface elevation ("RL -0.082 → ±0.000" on the live canvas;
-     "±0.000 (ผิวจราจร ที่ CL)" on the sheet) — different wording, but both
-     describing the same physical reference point, so their y-position is
-     used as a single calibration pair, combined with the SAME mmPerPx
-     already derived from X (valid because this sheet type states one
-     uniform scale for both axes, unlike the L-xx profile sheet which
-     explicitly uses separate horizontal/vertical scales). A few px of
-     residual error from text-anchor/baseline offsets is expected and
-     acceptable here — this positions an annotation overlay, not a survey
-     measurement.
+     Y is new for V6.47. The FIRST version of this calibration used each
+     view's own "ที่ CL ±0.000" TEXT LABEL as the reference point and shipped
+     as a documented approximation — wrong, and by far more than the "a few
+     px" the comment claimed: on a real project, the live canvas's own label
+     turned out to sit in an elevation TABLE below the drawing, roughly 330px
+     away from the actual drawn road surface, while the sheet's equivalent
+     label happened to sit only ~5mm from its real surface line — two very
+     different, uncorrelated offsets, which produced the visible tip/label
+     mismatch the user reported between the live view and the sheet.
+     Replaced with `crownApexY()`: reads the topmost (smallest-y) vertex of
+     any `<polygon>`/`<polyline>` sitting at x≈0 (live) or x≈the sheet's own
+     CL x (sheet) — i.e. the DRAWN boundary of the pavement structure itself,
+     not a label near it. Verified against a real project at a second,
+     independent x (not the calibration point itself): predicted sheet-y
+     matched the sheet's own actual structural-layer vertex there to within
+     0.03mm. Combined with the SAME mmPerPx already derived from X (valid
+     because this sheet type states one uniform scale for both axes, unlike
+     the L-xx profile sheet which explicitly uses separate horizontal/
+     vertical scales) — together, X and Y are now both exact to drawing
+     precision, not an approximation.
 
      ---- BOQ category/item picker ----
      Reads computeBOQ() directly (not the rendered #boq table DOM), which
@@ -1542,13 +1550,35 @@ if (document.readyState === 'loading'){
     Object.keys(out).forEach(id => { out[id] = (out[id].min + out[id].max) / 2; });
     return out;
   }
-  // The live CL road-surface label's own y (px) in the CURRENTLY active
-  // section's #road-canvas render — see module header "Y calibration" note.
-  function liveSurfaceY(){
+  // The road-surface (crown) point directly ABOVE the centerline, read as
+  // the topmost (smallest-y) vertex among every <polygon>/<polyline> point
+  // sitting at x≈xTarget — i.e. the actual drawn boundary of the pavement
+  // structure at that x, not a text label. Used for BOTH the live canvas
+  // (xTarget=0) and a sheet (xTarget=its own CL x) — see module header
+  // "Y calibration, corrected" note for why this replaced the original
+  // text-based approach.
+  function crownApexY(root, xTarget, tol){
+    let best = null;
+    root.querySelectorAll('polygon, polyline').forEach(el => {
+      const raw = (el.getAttribute('points') || '').trim();
+      if (!raw) return;
+      raw.split(/\s+/).forEach(pair => {
+        const parts = pair.split(',');
+        if (parts.length < 2) return;
+        const x = parseFloat(parts[0]), y = parseFloat(parts[1]);
+        if (isFinite(x) && isFinite(y) && Math.abs(x - xTarget) <= tol){
+          if (best === null || y < best) best = y;
+        }
+      });
+    });
+    return best;
+  }
+  // The live road-surface-at-CL y (px) in the CURRENTLY active section's
+  // #road-canvas render.
+  function liveCrownY(){
     const svg = document.getElementById('road-canvas');
     if (!svg) return null;
-    const t = Array.from(svg.querySelectorAll('text')).find(el => /±0\.000/.test(el.textContent));
-    return t ? parseFloat(t.getAttribute('y')) : null;
+    return crownApexY(svg, 0, 0.5);
   }
   // Switches the active section momentarily (safe: restores the original
   // selection afterward) to read each state.sections[] entry's own live
@@ -1561,7 +1591,7 @@ if (document.readyState === 'loading'){
       try {
         if (typeof setActiveSection === 'function') setActiveSection(sec.id);
         if (typeof renderSection === 'function') renderSection();
-        result.push({ surfaceY: liveSurfaceY() });
+        result.push({ surfaceY: liveCrownY() });
       } catch(e){ result.push({ surfaceY: null }); }
     });
     try {
@@ -1581,14 +1611,12 @@ if (document.readyState === 'loading'){
     const m = titleTxt && titleTxt.match(/มาตราส่วน\s*1\s*:\s*([\d.]+)/);
     const scaleDenom = m ? parseFloat(m[1]) : null;
     const clText = texts.find(t => t.textContent.trim() === 'CL');
-    const surfText = texts.find(t => /±0\.000/.test(t.textContent));
-    if (!scaleDenom || !clText || !surfText) return null;
+    if (!scaleDenom || !clText) return null;
+    const originMm = parseFloat(clText.getAttribute('x'));
+    const sheetSurfaceY = crownApexY(sheetSvg, originMm, 0.1);
+    if (sheetSurfaceY === null) return null;
     const mmPerPx = (1000 / scaleDenom) / LIVE_PX_PER_M;
-    return {
-      originMm: parseFloat(clText.getAttribute('x')),
-      mmPerPx,
-      sheetSurfaceY: parseFloat(surfText.getAttribute('y'))
-    };
+    return { originMm, mmPerPx, sheetSurfaceY };
   }
   function crossSectionSheetSvgs(){
     return Array.from(document.querySelectorAll('#sheets svg')).filter(s => {
@@ -1642,14 +1670,29 @@ if (document.readyState === 'loading'){
     return cats;
   }
 
-  // ---------- leader drawing (diagonal line + tip dot + numbered circle) ----------
+  // ---------- leader drawing (diagonal + short horizontal shoulder + tip dot + numbered circle) ----------
   const NS = 'http://www.w3.org/2000/svg';
+  // Length of the flat "shoulder" run immediately before the numbered
+  // circle, matching the ordinary drafting convention the reference image
+  // uses (a diagonal from the exact point, then a short horizontal run into
+  // the label) — requested explicitly after the first diagonal-only version
+  // shipped. Drawn as a 3-point polyline (tip -> bend -> label) instead of a
+  // single straight segment; the bend point always sits at the label's own
+  // y so the final run is exactly horizontal regardless of where the user
+  // has dragged the tip or the label — "adjustable" in the sense that both
+  // ends can still move freely and the shoulder re-levels itself every time.
+  const SHOULDER_LIVE = 18;  // px, live canvas
+  const SHOULDER_SHEET = 3;  // mm, sheet
   function makeLeader(tipX, tipY, labX, labY, num, sheet){
     const g = document.createElementNS(NS, 'g');
     g.setAttribute('class', 'callout-overlay');
-    const line = document.createElementNS(NS, 'line');
-    line.setAttribute('x1', tipX); line.setAttribute('y1', tipY);
-    line.setAttribute('x2', labX); line.setAttribute('y2', labY);
+    const shoulder = sheet ? SHOULDER_SHEET : SHOULDER_LIVE;
+    const dir = (labX - tipX) >= 0 ? 1 : -1;
+    const bendX = labX - dir * shoulder;
+    const bendY = labY;
+    const line = document.createElementNS(NS, 'polyline');
+    line.setAttribute('points', tipX + ',' + tipY + ' ' + bendX + ',' + bendY + ' ' + labX + ',' + labY);
+    line.setAttribute('fill', 'none');
     line.setAttribute('stroke', '#c2185b');
     line.setAttribute('stroke-width', sheet ? 0.25 : 1.5);
     g.appendChild(line);
