@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.46</title>
+<title>Street Section Designer V6.46.1</title>
 <!--
-  Street Section Designer V6.46  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.46.1  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.46</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.46.1</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -1376,7 +1376,7 @@ if (document.readyState === 'loading'){
 </script>
 
 <!-- ========================================================================
-     Cross-section Callouts (V6.46)
+     Cross-section Callouts (V6.46.1)
      Lets the user pick an existing part/segment of the CURRENT typical
      section (tab① "รูปตัด") and attach a short note to it. Each callout is
      drawn as a numbered flag + a dashed leader line directly on the live
@@ -1649,8 +1649,17 @@ if (document.readyState === 'loading'){
   // ---------- on-screen panel (tab① section view) ----------
   function ensurePanel(){
     if (document.getElementById('callout-panel')) return;
-    const anchor = document.getElementById('checks');
-    if (!anchor || !anchor.parentElement) return;
+    // #checks (the clash-check result box) looked like a natural anchor from
+    // its DOM position, but it's actually positioned (CSS) to float over the
+    // top-right corner of the canvas area while its DOM parent is a tall,
+    // mostly-empty container — appending a plain sibling there lands far
+    // below the visible fold (confirmed: rect.y > 1000 at a 1000px-tall
+    // viewport, invisible without scrolling). #sp-2 is the actual left
+    // sidebar sub-panel ("② โครงสร้างหน้าตัด") holding the visible segment
+    // table — appending at its end puts the new panel directly below that
+    // table, in the same place a user is already looking.
+    const anchor = document.getElementById('sp-2');
+    if (!anchor) return;
     const div = document.createElement('div');
     div.id = 'callout-panel';
     div.style.cssText = 'margin-top:12px;padding:10px;border:1px solid #e0b3c6;border-radius:6px;background:#fff6fa';
@@ -1662,7 +1671,7 @@ if (document.readyState === 'loading'){
         '<button class="btn" onclick="window.__calloutAdd()">+ เพิ่ม</button>' +
       '</div>' +
       '<table id="callout-table" style="width:100%;border-collapse:collapse;font-size:13px"></table>';
-    anchor.parentElement.insertBefore(div, anchor.nextSibling);
+    anchor.appendChild(div);
   }
   function renderCalloutPanel(){
     ensurePanel();
