@@ -199,6 +199,17 @@ Added as a new, separate, plain (non-obfuscated) module — same safe-editing pa
 
 Verified with Playwright against a real project: panel renders correctly in both simple and full mode; add/delete via UI; numbered flags + leaders appear correctly positioned on both `#road-canvas` and the S-01 sheet (segment selection visually confirmed via screenshot both before and after the y-position fix); two typical sections each keep fully isolated callout lists; a full save→load round trip preserves every section's callouts exactly; the complete pre-existing COGO regression suite (5 scripts, V6.45.x) still passes with zero console/page errors after this change.
 
+### V6.46.1 — commit `e821120` (2026-12-07), by Claude
+User reported the V6.46 callout panel wasn't appearing at all, with a screenshot of the live app's actual layout (a left sidebar with "① โครงการ / ② โครงสร้างหน้าตัด / ③ รายละเอียด" sub-tabs and the segment table, and a separate "ผลการตรวจสอบ" clash-check box floating over the top-right of the canvas).
+
+**Root cause**: V6.46 anchored the new panel right after `#checks` (the clash-check box), reasoning from its DOM position that it sat in normal document flow near the canvas. In fact `#checks` is CSS-positioned to visually float over the canvas's top-right corner while its actual DOM parent is a tall, mostly-empty container — confirmed by comparing `getBoundingClientRect()` of `#checks` (top-right, small) against where a plain sibling landed (`y > 1000px` in a 1000px-tall viewport — present in the DOM, doing nothing wrong, just invisible without a long scroll down). The local Playwright tests that shipped V6.46 never caught this because they only ever queried elements by id/selector and checked their *existence* and *content*, never a full-page screenshot or `getBoundingClientRect()` — a gap worth remembering for any future on-screen UI addition, not just overlay/SVG work.
+
+**Fix**: walked `#seglist`'s own parent chain and checked each ancestor's real rendered rect (not just DOM adjacency) to find `#sp-2` — the actual left-sidebar sub-panel ("② โครงสร้างหน้าตัด") holding the visible segment table — and re-anchored the callout panel there (appended as its last child) instead. Confirmed by screenshot: the panel now sits directly below the segment table and its "ลบขึ้นส่วนที่เลือก"/"ตั้งค่ารายละเอียด" buttons, exactly where the user is already looking.
+
+Placement-only fix — no change to the callout data model, overlay rendering, or persistence wraps. Re-verified: full callout test suite (add/delete/sheet-overlay/multi-section/save-load round trip) and the complete pre-existing COGO regression suite (5 scripts) all still pass with zero errors.
+
+**Lesson for next time**: when adding a new on-screen UI panel (as opposed to an SVG overlay), don't infer a safe anchor from DOM `id` adjacency alone in this codebase — several elements here are deliberately positioned away from their DOM parent's normal flow (`#checks` among them). Check the anchor candidate's actual rendered `getBoundingClientRect()` (and ideally take a full-page screenshot) before committing to it, the same way the COGO overlays were calibrated by rendered geometry rather than assumed structure.
+
 ## 5. Lessons / pitfalls (apply these before changing shared systems)
 
 1. **i18n**: never add a short/generic dictionary entry without checking for substring collisions (e.g. a naive `"ชน":"Clash"` entry once collided with "ชนิด" = "type"). Prefer branching on `state.lang` directly at the specific render site for risky short words.
