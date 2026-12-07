@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.49</title>
+<title>Street Section Designer V6.50</title>
 <!--
-  Street Section Designer V6.49  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.50  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.49</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.50</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -1809,7 +1809,7 @@ if (document.readyState === 'loading'){
     }, true);
   }
 
-  // ---------- sheet content cleanup (V6.49) ----------
+  // ---------- sheet content cleanup (V6.50) ----------
   // Per user request (screenshot with red strike-throughs): remove the
   // construction-work detail text baked into the sheet by the app's own
   // (obfuscated) renderer — tree-height callouts, pipe/manhole spec labels,
@@ -1854,7 +1854,7 @@ if (document.readyState === 'loading'){
     }
   }
 
-  // ---------- official title block (V6.49, from user's fr.dxf) ----------
+  // ---------- official title block (V6.50, from user's fr.dxf) ----------
   // Replaces the sheet's own built-in title block (which the main bundle
   // draws at a fixed region: outer rect x=20,y=255,w=390,h=32, with 4
   // column dividers at x=148.7/254.0/300.8/339.8) with the layout from the
@@ -1904,9 +1904,14 @@ if (document.readyState === 'loading'){
     const drawTitleEn = findVal(/^ชื่อแบบ$/, 0, 11.0) || '';
     const sheetNo = findVal(/^แผ่นที่$/, 0, 5.8) || 'S-01';
     const sheetFrac = findVal(/^แผ่นที่$/, 0, 11.0) || '1/1';
+    // Only the S-01 cross-section sheet's native renderer fills this 2nd
+    // line with a true "current/total" fraction (e.g. "16/20"); every other
+    // sheet type (L-xx, A-xx, J-xx) just repeats its own code on both
+    // lines, so sheetTot is left blank there rather than showing something
+    // misleading like "A-01 แผ่น".
     const fracM = sheetFrac.match(/(\d+)\s*\/\s*(\d+)/);
-    const sheetCur = fracM ? fracM[1] : '1';
-    const sheetTot = fracM ? fracM[2] : '1';
+    const sheetCur = fracM ? fracM[1] : sheetFrac;
+    const sheetTot = fracM ? fracM[2] : '';
     oldTexts.forEach(t => t.remove());
     sheetSvg.querySelectorAll('rect').forEach(r => { if (parseFloat(r.getAttribute('y')) === 255) r.remove(); });
     sheetSvg.querySelectorAll('line').forEach(l => { if (parseFloat(l.getAttribute('y1')) === 255 && parseFloat(l.getAttribute('y2')) === 287) l.remove(); });
@@ -2028,11 +2033,23 @@ if (document.readyState === 'loading'){
     g.appendChild(textEl(colX[5] + 2, 277.0, 1.4, 'แผ่นที่'));
     fitText(colX[5] + 2, 283.0, 1.7, sheetCur, col6LW, 1.0);
     g.appendChild(textEl(col6SubX + 2, 277.0, 1.3, 'รวม'));
-    fitText(col6SubX + 2, 283.0, 1.5, sheetTot + ' แผ่น', col6RW, 1.0);
+    if (sheetTot) fitText(col6SubX + 2, 283.0, 1.5, sheetTot + ' แผ่น', col6RW, 1.0);
   }
 
   // ---------- construction-drawing sheet overlay ----------
   function injectSheetOverlay(){
+    // Title-block replacement (V6.50) applies to EVERY sheet buildSheets()
+    // emits — cross-section (S-xx), longitudinal profile (L-xx), driveway
+    // detail (A-xx) and intersection plan (J-xx) alike — since the native
+    // renderer draws the identical title-block grid/field layout on all of
+    // them (confirmed via a direct text-dump of each sheet type's y>=255
+    // region: same label set, same x/y positions, just different values).
+    // Per user request: every sheet gets the new title block, not only the
+    // one this module's callout feature happens to target.
+    Array.from(document.querySelectorAll('#sheets svg')).forEach(sheetSvg => {
+      rebuildTitleBlock(sheetSvg);
+    });
+
     const sheets = crossSectionSheetSvgs();
     if (!sheets.length) return;
     if (!state || !Array.isArray(state.sections)) return;
@@ -2046,7 +2063,6 @@ if (document.readyState === 'loading'){
     sheets.forEach((sheetSvg, idx) => {
       sheetSvg.querySelectorAll('.callout-overlay').forEach(el => el.remove());
       stripConstructionText(sheetSvg);
-      rebuildTitleBlock(sheetSvg);
       const sec = state.sections[idx];
       if (!sec) return;
       const list = calloutsOf(sec);
