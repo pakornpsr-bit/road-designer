@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Street Section Designer V6.47.1</title>
+<title>Street Section Designer V6.48</title>
 <!--
-  Street Section Designer V6.47.1  (ต่อยอดจาก StreetSection V4)
+  Street Section Designer V6.48  (ต่อยอดจาก StreetSection V4)
   ไฟล์ภาพที่ V4 ใช้ (วางในโฟลเดอร์เดียวกับไฟล์นี้): car-back-view.png, car-front-view.png, tree.png, "bus shelter.png"
   หากไม่มีไฟล์ภาพ โปรแกรมจะใช้สัญลักษณ์เวกเตอร์แทนโดยอัตโนมัติ
 -->
@@ -190,7 +190,7 @@ table.boq input{padding:3px 5px;font-size:12.5px}
 <body>
 <div id="app">
  <div id="sidebar">
-  <div class="header"><h2 data-no-i18n>Street Section Designer V6.47.1</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
+  <div class="header"><h2 data-no-i18n>Street Section Designer V6.48</h2><p>รูปตัด • ผัง • ราคา • แบบก่อสร้าง — ตรวจ Clash อัตโนมัติ</p><button type="button" id="lang-toggle" onclick="toggleLang()" title="สลับภาษาไทย/อังกฤษ">EN</button><button type="button" id="ss-mode-btn" onclick="ssToggleMode()" title="สลับโหมดง่าย/เต็ม">🔒</button></div>
 
   <div class="stabs"><button type="button" class="stab" data-st="1">① โครงการ<small>ข้อมูลทั่วไป • ขนาด Element</small></button><button type="button" class="stab active" data-st="2">② โครงสร้างหน้าตัด<small>ความกว้าง • เลือก Element</small></button><button type="button" class="stab" data-st="3">③ รายละเอียด<small>ของชิ้นส่วนที่เลือก</small></button></div>
   <div id="sp-1" style="display:none"><div class="box" id="projbox">
@@ -1809,6 +1809,51 @@ if (document.readyState === 'loading'){
     }, true);
   }
 
+  // ---------- sheet content cleanup (V6.48) ----------
+  // Per user request (screenshot with red strike-throughs): remove the
+  // construction-work detail text baked into the sheet by the app's own
+  // (obfuscated) renderer — tree-height callouts, pipe/manhole spec labels,
+  // and the whole "โครงสร้างชั้นทางและวัสดุ..." left-column block — while
+  // explicitly leaving the "หมายเหตุ" block (right column, same row) alone.
+  // Targets were identified once via a direct text-dump of a real S-01
+  // sheet (not guessed): header at x=24.00 y=176.90, its sub-items spanning
+  // down to y=213.9, underline at x1=24 y1=178.4; the หมายเหตุ block sits
+  // at x=253.20 with its own separate underline at x1=253.2 — well outside
+  // the x±10 tolerance used below, so it is never touched.
+  function stripConstructionText(sheetSvg){
+    Array.from(sheetSvg.querySelectorAll('text')).forEach(t => {
+      const s = (t.textContent || '').trim();
+      if (/^ต้นไม้\s*สูง/.test(s) ||
+          /^บ่อพัก\s*กว้างภายใน/.test(s) ||
+          /^ท่อกลม\s*คสล\.\s*ปากระฆัง/.test(s)){
+        t.remove();
+      }
+    });
+    const header = Array.from(sheetSvg.querySelectorAll('text'))
+      .find(t => /^โครงสร้างชั้นทางและวัสดุ/.test((t.textContent || '').trim()));
+    if (header){
+      const hx = parseFloat(header.getAttribute('x'));
+      const hy = parseFloat(header.getAttribute('y'));
+      if (isFinite(hx) && isFinite(hy)){
+        Array.from(sheetSvg.querySelectorAll('text')).forEach(t => {
+          const x = parseFloat(t.getAttribute('x'));
+          const y = parseFloat(t.getAttribute('y'));
+          if (!isFinite(x) || !isFinite(y)) return;
+          if (Math.abs(x - hx) <= 10 && y >= hy - 0.5 && y <= 255){
+            t.remove();
+          }
+        });
+        sheetSvg.querySelectorAll('line').forEach(ln => {
+          const x1 = parseFloat(ln.getAttribute('x1'));
+          const y1 = parseFloat(ln.getAttribute('y1'));
+          if (isFinite(x1) && isFinite(y1) && Math.abs(x1 - hx) <= 10 && Math.abs(y1 - 178.4) <= 1){
+            ln.remove();
+          }
+        });
+      }
+    }
+  }
+
   // ---------- construction-drawing sheet overlay ----------
   function injectSheetOverlay(){
     const sheets = crossSectionSheetSvgs();
@@ -1823,6 +1868,7 @@ if (document.readyState === 'loading'){
     const frames = liveFrameAllSections();
     sheets.forEach((sheetSvg, idx) => {
       sheetSvg.querySelectorAll('.callout-overlay').forEach(el => el.remove());
+      stripConstructionText(sheetSvg);
       const sec = state.sections[idx];
       if (!sec) return;
       const list = calloutsOf(sec);
@@ -1849,7 +1895,7 @@ if (document.readyState === 'loading'){
       headerTxt.setAttribute('x', 22); headerTxt.setAttribute('y', y);
       headerTxt.setAttribute('font-size', 3); headerTxt.setAttribute('font-weight', 'bold');
       headerTxt.setAttribute('fill', '#c2185b');
-      headerTxt.textContent = 'หมายเหตุเพิ่มเติม (Callout):';
+      headerTxt.textContent = 'รายละเอียดงานก่อสร้าง';
       notesG.appendChild(headerTxt);
       y += 5;
       list.forEach((c, i) => {
